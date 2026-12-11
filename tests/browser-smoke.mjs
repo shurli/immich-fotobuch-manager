@@ -19,8 +19,9 @@ const upstream=http.createServer(async(req,res)=>{
   const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(url.pathname==='/api/tags')return send(tags);
   if(url.pathname==='/api/search/metadata'){
-    const items=body.page===1?assets.filter(a=>!body.tagIds||members.get(body.tagIds[0]).has(a.id)):[];
-    return send({assets:{items,nextPage:null}});
+    const matching=assets.filter(a=>!body.tagIds||members.get(body.tagIds[0]).has(a.id));
+    const start=(body.page-1)*body.size,items=matching.slice(start,start+body.size);
+    return send({assets:{items,nextPage:start+body.size<matching.length?body.page+1:null}});
   }
   const assignment=url.pathname.match(/^\/api\/tags\/([^/]+)\/assets$/);
   if(assignment&&req.method==='PUT'){
@@ -45,10 +46,16 @@ try{
   await page.waitForFunction(()=>!document.getElementById('quickPageInput').disabled);
   await page.locator('.photo-image img').first().waitFor();
   assert.equal(await page.locator('.photo-image img').first().evaluate(img=>getComputedStyle(img).objectFit),'contain');
+  await page.locator('#page-'+P1).click();
+  await page.locator('#pageTray').waitFor();
   await page.locator('.photo-image').first().click();
   await page.locator('#preview[open]').waitFor();
   assert.equal(await page.locator('#preview').evaluate(dialog=>dialog.matches(':modal')),false);
   assert.equal(await page.locator('#previewName').innerText(),'Hochformat.jpg');
+  assert.equal(await page.locator('#pageTray').evaluate(node=>{
+    const r=node.getBoundingClientRect(),p=document.getElementById('preview').getBoundingClientRect();
+    return !node.inert&&r.height>0&&r.bottom<=p.top+1&&node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  }),true);
   assert.equal(await page.locator('#page-'+P1).evaluate(node=>{
     const r=node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
@@ -60,6 +67,10 @@ try{
   assert(await page.locator('#preview').evaluate(dialog=>dialog.open));
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(()=>document.getElementById('previewName').textContent==='Querformat.jpg');
+  await page.dragAndDrop('#previewImage','#trayPhotos');
+  await page.waitForFunction(id=>document.querySelector('#page-'+id).classList.contains('preview-used'),P1);
+  assert(members.get(P1).has(B));
+  assert(await page.locator('#preview').evaluate(dialog=>dialog.open));
   await page.dragAndDrop('#previewImage','#page-'+P2);
   await page.waitForFunction(id=>document.querySelector('#page-'+id).classList.contains('preview-used'),P2);
   assert(members.get(P2).has(B));
@@ -69,7 +80,41 @@ try{
   await page.locator('#preview').waitFor({state:'hidden'});
   assert.equal(await page.locator('#timeline').evaluate(node=>node.inert),false);
   assert.deepEqual(errors,[]);
-  console.log('Browser smoke test passed: full image, accessible sidebar, two real drag-and-drop assignments, keyboard navigation.');
+  // Resume in the middle of search page 3, then scroll both ways. A prepend
+  // must leave the former first visible image at the same viewport offset.
+  for(let i=0;i<303;i++)assets.push({id:uid(1000+i),originalFileName:`Foto-${i}.jpg`,fileCreatedAt:'2026-01-03T10:00:00Z'});
+  const config=await (await fetch(url+'/api/config')).json();
+  const resume=await browser.newPage({viewport:{width:1440,height:900}});
+  resume.on('pageerror',err=>errors.push(err.message));
+  await resume.addInitScript(({scope,id,selected})=>{
+    localStorage.setItem(`immich-fotobuch:${scope}:last-prefix`,JSON.stringify('Fotobuch'));
+    localStorage.setItem(`immich-fotobuch:${scope}:Fotobuch`,JSON.stringify({from:'2026-01-01',to:'2026-12-31',selected,zoom:5,trayHeight:160,anchor:{id,page:3,offset:10}}));
+  },{scope:config.scope,id:assets[240].id,selected:P1});
+  await resume.goto(url);
+  await resume.waitForFunction(()=>!document.getElementById('quickPageInput').disabled);
+  assert.equal(await resume.locator('.timeline-page[data-page="3"]').count(),1);
+  assert.equal(await resume.locator('.timeline-page[data-page="2"]').count(),0);
+  assert.equal(await resume.locator('#older').evaluate(node=>node.tagName),'DIV');
+  const firstId=assets[200].id;
+  const offset=await resume.evaluate(id=>{
+    const t=document.getElementById('timeline');t.scrollTop=0;
+    return document.querySelector(`.photo[data-id="${id}"]`).getBoundingClientRect().top-t.getBoundingClientRect().top;
+  },firstId);
+  await resume.locator('.timeline-page[data-page="2"]').waitFor({state:'attached'});
+  await resume.waitForFunction(()=>document.getElementById('timeline').scrollTop>500);
+  const after=await resume.evaluate(id=>{
+    const t=document.getElementById('timeline');
+    return document.querySelector(`.photo[data-id="${id}"]`).getBoundingClientRect().top-t.getBoundingClientRect().top;
+  },firstId);
+  assert(Math.abs(offset-after)<=4,`Prepend shifted anchor: ${offset} -> ${after}`);
+  await resume.locator('#timeline').evaluate(t=>{t.scrollTop=0;});
+  await resume.locator('.timeline-page[data-page="1"]').waitFor({state:'attached'});
+  await resume.waitForFunction(()=>document.getElementById('timeline').scrollTop>500);
+  await resume.locator('#timeline').evaluate(t=>{t.scrollTop=t.scrollHeight;});
+  await resume.locator('.timeline-page[data-page="4"]').waitFor({state:'attached'});
+  assert.deepEqual(await resume.locator('.timeline-page').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.page))),[1,2,3,4]);
+  assert.deepEqual(errors,[]);
+  console.log('Browser smoke test passed: complete images, detail-to-sidebar and detail-to-tray assignments, keyboard navigation, bidirectional timeline and stable prepend anchor.');
 }finally{
   await browser?.close();
   app.closeAllConnections();app.close();upstream.closeAllConnections();upstream.close();

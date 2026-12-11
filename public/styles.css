@@ -161,3 +161,9 @@
 #pages .page-button.preview-used{box-shadow:inset 3px 0 var(--ok);border-color:var(--ok)}
 #pages .page-button.preview-used .page-count{color:var(--ok)}
 @media(max-width:720px){#workspace #preview{padding:5px;gap:4px}#preview .preview-stage{grid-template-columns:28px minmax(0,1fr) 28px;gap:3px}#preview .preview-footer span{font-size:10px}}
+
+/* Preview replaces only the scrollable timeline, never the active target page. */
+#workspace #timelineArea{position:relative;display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+#timelineArea #timeline{flex:1 1 0;min-height:0;min-width:0;overscroll-behavior-y:contain}
+#timelineArea[data-preview="true"] #timeline{visibility:hidden}
+#timelineArea .timeline-loading{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;max-width:90%;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:12px;box-shadow:0 2px 6px #0002}

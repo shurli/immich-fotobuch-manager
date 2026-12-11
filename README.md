@@ -11,6 +11,11 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.3.4
+
+- Die Timeline lädt ältere und neuere Fotos automatisch in beide Scrollrichtungen nach. Der obere Ladebutton entfällt. Beim Voranstellen älterer Suchseiten wird der sichtbare Bildausschnitt unmittelbar vor dem Einfügen erfasst und wiederhergestellt, sodass die Timeline auch bei langsameren Netzwerkanfragen nicht springt. Ein kurzer Ladehinweis überlagert die Timeline, ohne ihre Höhe zu verändern.
+- Die nicht-modale Detailansicht ersetzt nur die Timeline unterhalb der Zielseitenleiste. Seitenliste, Zielseitenleiste, deren Höhenregler und die horizontalen Scrollmöglichkeiten bleiben aktiv. Detailfotos lassen sich nach links oder direkt nach oben auf die geöffnete Seite ziehen. Die Vorschau bleibt beim Zuordnen geöffnet.
+
 ## Neu in 0.3.3
 
 - Die Timeline zeigt immer den vollständigen Bildinhalt, einschließlich Hochformaten und Panoramen. Die gleichmäßigen Kacheln behalten ihre Größe; weiße Randflächen füllen den ungenutzten Platz. Die adaptive Auflösung bleibt erhalten.
@@ -107,7 +112,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Seit 0.3.3 prüft CI zus
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.3`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.4`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull

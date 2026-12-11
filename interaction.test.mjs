@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth} from './public/interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth,timelineLoadCandidate} from './public/interaction.mjs';
 test('Zoom und Displayauflösung bestimmen die Immich-Bildgröße',()=>{
   assert.equal(photoImageSize(1200,12,1),'thumbnail');
   assert.equal(photoImageSize(1200,3,1),'preview');
@@ -110,4 +110,17 @@ test('Zielseitenfotos haben feste, von der Leistenhöhe abgeleitete Breiten',()=
   assert.equal(trayPhotoWidth(244),320);
   assert.equal(trayPhotoWidth(0),30);
   assert(trayPhotoWidth(244)*10>1200);
+});
+
+test('Timeline lädt an beiden Scrollgrenzen und respektiert die Suchseiten-Grenzen',()=>{
+  const base={firstPage:3,nextPage:5,scrollTop:0,scrollHeight:6000,clientHeight:800};
+  assert.deepEqual(timelineLoadCandidate(base),{page:2,prepend:true});
+  assert.deepEqual(timelineLoadCandidate({...base,scrollTop:5100}),{page:5,prepend:false});
+  assert.equal(timelineLoadCandidate({...base,scrollTop:2400}),null);
+  assert.equal(timelineLoadCandidate({...base,firstPage:1}),null);
+  assert.equal(timelineLoadCandidate({...base,scrollTop:5200,nextPage:null}),null);
+  assert.equal(timelineLoadCandidate({...base,clientHeight:0}),null);
+  const short={...base,scrollHeight:500,scrollTop:0};
+  assert.deepEqual(timelineLoadCandidate({...short,direction:-1}),{page:2,prepend:true});
+  assert.deepEqual(timelineLoadCandidate({...short,direction:1}),{page:5,prepend:false});
 });

@@ -109,3 +109,15 @@ export function trayWheelDelta(deltaX,deltaY,deltaMode=0,viewport=0){
 export function trayPhotoWidth(clientHeight){
   return Math.max(30,Math.floor(Math.max(0,Number(clientHeight)-4)*4/3));
 }
+
+// Both ends of the loaded timeline can request another search page.
+// When both edges are close, prefer the user's scroll direction.
+export function timelineLoadCandidate({firstPage,nextPage,scrollTop,scrollHeight,clientHeight,direction=0,threshold=650}){
+  if(!(clientHeight>0))return null;
+  const top=Math.max(0,scrollTop),bottom=Math.max(0,scrollHeight-scrollTop-clientHeight);
+  const older=Number.isSafeInteger(firstPage)&&firstPage>1&&top<=threshold;
+  const newer=Number.isSafeInteger(nextPage)&&nextPage>0&&bottom<=threshold;
+  if(older&&(!newer||direction<0||(direction===0&&top<=bottom)))return {page:firstPage-1,prepend:true};
+  if(newer)return {page:nextPage,prepend:false};
+  return null;
+}
