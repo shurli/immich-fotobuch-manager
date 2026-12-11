@@ -1,0 +1,87 @@
+# Immich Fotobuch Manager
+
+Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern mit Fotos aus Immich. Aufbau und Docker-Betrieb orientieren sich am Immich Album Manager. Die Anwendung verwaltet Fotobuch-Seiten, keine Immich-Alben, und verschiebt oder dupliziert keine Originaldateien.
+
+## Funktionen
+
+- Chronologische Foto-Timeline (älteste zuerst), gruppiert nach Aufnahmetag; Vorschaubilder und automatische Nachladung beim Scrollen.
+- Einstellbare, inklusive Datumsgrenzen. Nur Fotos aus der normalen Immich-Timeline werden angezeigt.
+- Automatische Speicherung von Datumsgrenzen, zuletzt gewähltem Buchpräfix, Zielseite und sichtbarem Foto (Asset-ID, Suchseite, Scroll-Offset) im Browser. Bei erneutem Öffnen wird an der letzten Position fortgesetzt. Wenn sich der Bestand wesentlich geändert hat, wird die gespeicherte Suchseite als Näherung verwendet. Beim Wechsel zwischen Buchpräfixen wird der jeweilige Arbeitsstand wiederhergestellt.
+- Vorab angelegte Seitentags: vorhandene passende Tags werden geladen; neue Seiten lassen sich einzeln oder als nummerierte Liste anlegen.
+- Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
+- Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
+
+## Seiten und Präfixe
+
+Beispiel mit Präfix `Fotobuch/Urlaub 2026`:
+
+```text
+Fotobuch/Urlaub 2026/Seite 01
+Fotobuch/Urlaub 2026/Seite 02
+Fotobuch/Urlaub 2026/Seite 03
+```
+
+Jede direkte Unterebene des gewählten Präfixes ist eine Seite. Andere Tags und tiefere Unterebenen werden nicht als Ziele angeboten. Andere Fotobücher verwenden ein anderes Präfix. Eine doppelte Verwendung über unterschiedliche Buchpräfixe hinweg löst bewusst keine Warnung aus. Ein Foto mit zwei Seitentags erscheint auf beiden Seiten, ohne dass seine Datei kopiert wird.
+
+## In Betrieb nehmen
+
+1. `.env.example` nach `.env` kopieren. `IMMICH_URL`, `IMMICH_PUBLIC_URL`, `IMMICH_API_KEY`, `IMMICH_NETWORK` und bei Bedarf Port und Standardpräfix anpassen. Eindeutige Zugangsdaten wählen.
+2. In Immich einen API-Schlüssel mit den benötigten Rechten für Suche, Assets/Thumbnails, Tag-Lesen, Tag-Erstellen und Zuordnung/Entfernung von Tag-Assets anlegen (die Namen der Rechte hängen von der Immich-Version ab). Der Schlüssel verbleibt auf dem Server.
+3. Das Docker-Netzwerk muss bereits existieren und den Immich-Server erreichbar machen. In der Standard-Compose-Datei ist das `immich_default`.
+
+```sh
+cp .env.example .env
+# .env bearbeiten, insbesondere API-Key und Passwort
+docker compose up -d --build
+```
+
+Aufruf: `http://<docker-host>:3004` (Standardport). Bei Zugriff außerhalb eines vertrauenswürdigen lokalen Netzes unbedingt HTTPS über einen Reverse Proxy und Authentifizierung verwenden. Das Setzen beider `APP_USERNAME` und `APP_PASSWORD` aktiviert Basic Auth; ohne beide ist die Anwendung nicht passwortgeschützt. Für eine Veröffentlichung im Internet wird zusätzlich eine geeignete Absicherung empfohlen.
+
+| Variable | Zweck | Standard |
+| --- | --- | --- |
+| `PORT` | HTTP-Port | `3004` |
+| `IMMICH_URL` | Immich-Server im Docker-Netz | `http://immich_server:2283` |
+| `IMMICH_PUBLIC_URL` | Im Browser erreichbare Immich-Adresse | `IMMICH_URL` |
+| `IMMICH_API_KEY` | Serverseitiger API-Schlüssel | erforderlich |
+| `FOTOBOOK_TAG_PREFIX` | Standardpräfix beim ersten Besuch | `Fotobuch` |
+| `APP_USERNAME`, `APP_PASSWORD` | Optionale Zugangsdaten | leer |
+| `REQUEST_TIMEOUT_MS` | Timeout je Immich-Anfrage | `30000` |
+| `IMMICH_NETWORK` | Externes Compose-Netzwerk | `immich_default` |
+
+## Bedienung
+
+1. Tag-Präfix für das Buch und Von-/Bis-Datum eintragen; **Anwenden** wählen.
+2. Unter **Seiten anlegen** die gewünschten Seitennamen eingeben oder eine nummerierte Liste generieren, anschließend die Tags anlegen. Bereits bestehende Tags bleiben erhalten.
+3. Links eine Zielseite auswählen. Unter einem Foto **Hinzufügen** wählen. Bereits benutzte Fotos sind markiert; eine zusätzliche Zuordnung erfordert eine Bestätigung. **Entfernen** löst nur die Zuordnung zur gewählten Seite.
+4. Zu einem späteren Zeitpunkt im selben Browser wieder öffnen. Mit **Neu laden** externe Tag-Änderungen übernehmen. Fotos und Tags sind in Immich gespeichert, der Arbeitsstand nur im lokalen Browser-Speicher.
+
+## Entwicklung und Qualität
+
+Node.js 22+, keine zusätzlichen npm-Laufzeitpakete. Backend als HTTP-Proxy zur Immich-API; statische Weboberfläche ohne externen CDN-Dienst. Die Zuordnungen werden nicht in einer zusätzlichen Datenbank gespeichert.
+
+```sh
+npm run check
+npm test
+```
+
+Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt bei Push/Pull Request Syntaxprüfung, Tests und Docker-Build aus. Ein realer Immich-Server muss für die abschließende Integration geprüft werden. Der automatisierte Browser-Test konnte in der Erstellungsumgebung wegen einer Browser-Zugriffsbeschränkung nicht ausgeführt werden. Die App verwendet die Immich-Endpunkte `/search/metadata`, `/tags`, `/tags/{id}/assets` und `/assets/{id}/thumbnail`.
+
+## GitHub-Repository initialisieren
+
+Nachdem das Archiv entpackt wurde, kann das neue private Repository mit der GitHub CLI erstellt werden (Authentifizierung und Berechtigung erforderlich):
+
+```sh
+cd immich-fotobuch-manager
+git init -b main
+git add .
+git commit -m "Initial Immich Fotobuch Manager"
+gh repo create immich-fotobuch-manager --private --source=. --remote=origin --push
+```
+
+Für ein öffentliches Repository `--public` statt `--private` verwenden. Keine `.env` mit Schlüsseln committen.
+
+## Bekannte Grenzen der ersten Version
+
+- Der Arbeitsstand ist an den Browser und die aktuelle Immich-Konfiguration gebunden, nicht geräteübergreifend synchronisiert. Die Zuordnungen bleiben hingegen dauerhaft in Immich.
+- Die Zuordnungsübersicht basiert auf dem zuletzt geladenen Zustand. Änderungen durch andere Nutzer oder Programme werden mit **Neu laden** übernommen. Die Mehrfachverwendung wird nicht grundsätzlich verhindert.
+- Die Timeline zeigt Fotos, keine Videos oder archivierten/gesperrten Assets. Fotobuch-Layout und Druck/PDF-Export sind nicht Teil dieses Managers.
