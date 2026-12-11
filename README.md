@@ -11,6 +11,12 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.3.3
+
+- Die Timeline zeigt immer den vollständigen Bildinhalt, einschließlich Hochformaten und Panoramen. Die gleichmäßigen Kacheln behalten ihre Größe; weiße Randflächen füllen den ungenutzten Platz. Die adaptive Auflösung bleibt erhalten.
+- Die Detailansicht füllt den rechten Arbeitsbereich, ohne die linke Seitenliste zu blockieren. Das angezeigte Foto kann direkt auf eine beliebige Seite gezogen werden; die Vorschau bleibt mit demselben Bild geöffnet. Alle Zuordnungen sind unter dem Detailfoto und an den grün markierten Seiten erkennbar. Mehrfachverwendung wird weiterhin bestätigt, erneutes Ablegen auf dieselbe Seite entfernt nichts. Auch das Ziehen eines Seitenlabels auf das Detailfoto funktioniert.
+- Mit Pfeiltasten oder Mausrad im Bildbereich weiterblättern. Escape bzw. Schließen führt zur Timeline und bei aus der Timeline geöffneten Fotos zurück zum zuletzt angesehenen Bild.
+
 ## Neu in 0.3.2
 
 - Die Zielseitenleiste behält die Bildbreiten abhängig von ihrer Höhe bei und scrollt horizontal, wenn nicht alle Fotos nebeneinander Platz haben. Der horizontale Scrollbalken, das Mausrad (auch vertikale Radbewegungen), horizontale Trackpad-Gesten und Touch-Wischen funktionieren direkt in der Fotoleiste. Auf Systemen mit automatisch ausgeblendeten Scrollbalken steht zusätzlich ein sichtbarer synchronisierter Regler zur Verfügung. Bei fokussierter Fotoleiste sind auch Pfeiltasten, Bild auf/ab sowie Pos1/Ende möglich. Die horizontale Position wird beim Neurendern und während der Sitzung pro Seite erhalten.
@@ -97,11 +103,11 @@ npm run check
 npm test
 ```
 
-Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt bei Push/Pull Request Syntaxprüfung, Tests und Docker-Build aus; auf `main` folgt bei Erfolg die Veröffentlichung in GHCR. Ein realer Immich-Server muss für die abschließende Integration geprüft werden. Der automatisierte Browser-Test konnte in der Erstellungsumgebung wegen einer Browser-Zugriffsbeschränkung nicht ausgeführt werden. Die App verwendet die Immich-Endpunkte `/search/metadata`, `/tags`, `/tags/{id}/assets` und `/assets/{id}/thumbnail`.
+Die Backend-Tests nutzen eine nachgebildete Immich-API. Seit 0.3.3 prüft CI zusätzlich mit Chromium/Playwright die unbeschnittene Bilddarstellung, echte Drag-&-Drop-Zuordnungen aus der geöffneten Detailansicht und Tastaturnavigation. Ein CI-Workflow führt bei Push/Pull Request Syntaxprüfung, Tests und Docker-Build aus; auf `main` folgt bei Erfolg die Veröffentlichung in GHCR. Ein realer Immich-Server muss für die abschließende Integration geprüft werden. Der automatisierte Browser-Test konnte in der Erstellungsumgebung wegen einer Browser-Zugriffsbeschränkung nicht ausgeführt werden. Die App verwendet die Immich-Endpunkte `/search/metadata`, `/tags`, `/tags/{id}/assets` und `/assets/{id}/thumbnail`.
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.2`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.3`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull
