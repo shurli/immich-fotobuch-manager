@@ -11,6 +11,13 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.3.0
+
+- Vollflächige Arbeitsansicht ohne durchgehende Titel- und Filterleisten. Das Zahnrad links öffnet/schließt die Grundeinstellungen, + öffnet die Seitenerstellung. Umbenennen und Löschen erfolgen für die ausgewählte Seite über die kompakten linken Werkzeuge. Die Anzeige der Einstellungen wird im Browser gespeichert.
+- Die Seitenliste füllt die verfügbare Höhe und öffnet automatisch zusätzliche Spalten von oben nach unten. Bei vielen Seiten wird die Darstellung verdichtet und der linke Bereich entsprechend verbreitert. Nur wenn selbst die kompakteste Darstellung nicht auf den Bildschirm passt, bleiben überzählige Ziele scrollbar. Die individuelle Seitenreihenfolge und Drag & Drop funktionieren auch über Spaltengrenzen hinweg.
+- Die untere Kante der geöffneten Zielseite ist ein Ziehgriff zur Höhenänderung, alternativ mit Pfeil hoch/runter (Umschalt für größere Schritte, Pos1/Ende für Minimum/Maximum). Die Fotos der Zielseite wachsen mit und wechseln bei Bedarf in die höhere Immich-Auflösung. Die Höhe wird pro Fotobuch gespeichert.
+- Im Detailfoto blättern die Pfeiltasten links/oben zurück und rechts/unten weiter. Die Navigation folgt der Timeline bzw. bei einer aus der Zielseite geöffneten Vorschau deren Fotoleiste; bei Bedarf wird die nächste/vorherige Timeline-Suchseite nachgeladen. Alternativ stehen zwei Navigationsschaltflächen zur Verfügung.
+
 ## Neu in 0.2.2
 
 - Seiten links frei per Drag & Drop anordnen: auf die obere oder untere Hälfte einer anderen Seite ziehen, eine farbige Linie zeigt die Einfügeposition. Die Positionsnummer links wird automatisch angepasst; der Tag-Name und die Fotozuordnungen bleiben unverändert. Alternativ eine Seite fokussieren und mit Alt + Pfeil nach oben/unten verschieben. Das Ziehen von Seiten auf Fotos funktioniert weiterhin.
@@ -86,7 +93,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt b
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.2.2`), die Minor-Version (z. B. `0.2`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.0`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull

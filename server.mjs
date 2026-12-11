@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));

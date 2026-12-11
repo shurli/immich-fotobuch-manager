@@ -49,3 +49,45 @@ export function movePage(pages,sourceId,targetId,position){
   result.splice(target+(position==='after'?1:0),0,source);
   return result.every((page,index)=>page.id===pages[index].id)?pages:result;
 }
+
+// Fill columns from top to bottom, reducing row height and column width before
+// allowing overflow on a display that physically cannot fit all the targets.
+export function fitPageGrid(count,height,width,mobile=false){
+  const n=Math.max(1,Math.trunc(Number(count)||0));
+  const h=Math.max(24,Math.floor(Number(height)||0));
+  const w=Math.max(90,Math.floor(Number(width)||0));
+  const limit=mobile?w:Math.max(90,Math.min(Math.floor(w*0.68),w-300));
+  const padding=16,gap=4,minCol=104,preferredCol=164;
+  const maxCols=Math.max(1,Math.floor((limit-padding+gap)/(minCol+gap)));
+  let rowHeight=32,rows=1,cols=1;
+  for(const size of [32,28,24]){
+    rowHeight=size;rows=Math.max(1,Math.floor((h+gap)/(size+gap)));cols=Math.ceil(n/rows);
+    if(cols<=maxCols)break;
+  }
+  if(cols>maxCols){cols=maxCols;rows=Math.ceil(n/cols);}
+  else rows=Math.min(rows,n);
+  const sidebarWidth=mobile?w:Math.min(limit,cols*preferredCol+(cols-1)*gap+padding);
+  return {rows,cols,rowHeight,sidebarWidth,overflow:rows*rowHeight+(rows-1)*gap>h};
+}
+
+export function clampTrayHeight(value,workspaceHeight){
+  const max=Math.max(86,Math.min(700,Math.floor(workspaceHeight)-120));
+  const requested=Number(value);
+  return Math.round(Math.max(86,Math.min(max,Number.isFinite(requested)?requested:160)));
+}
+
+export function orderedTimelineAssets(loaded){
+  const seen=new Set(),result=[];
+  for(const [,page] of [...loaded.entries()].sort((a,b)=>a[0]-b[0])){
+    for(const asset of page.items||[]){
+      if(!asset?.id||seen.has(asset.id))continue;
+      seen.add(asset.id);result.push(asset);
+    }
+  }
+  return result;
+}
+export function previewNeighbor(items,id,direction){
+  const index=items.findIndex(asset=>asset.id===id);
+  if(index<0||![-1,1].includes(direction))return null;
+  return items[index+direction]||null;
+}

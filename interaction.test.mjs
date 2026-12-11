@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage} from './public/interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor} from './public/interaction.mjs';
 test('Zoom und Displayauflösung bestimmen die Immich-Bildgröße',()=>{
   assert.equal(photoImageSize(1200,12,1),'thumbnail');
   assert.equal(photoImageSize(1200,3,1),'preview');
@@ -59,4 +59,28 @@ test('Reihenfolge wird separat pro Fotobuch und Immich-Konfiguration gespeichert
   assert.deepEqual(reconcilePageOrder(pages,store.get(b)).map(p=>p.id),['a','b']);
   assert.deepEqual(reconcilePageOrder(pages,store.get(c)).map(p=>p.id),['a','b']);
   assert.deepEqual(reconcilePageOrder(pages,store.get(a)).map(p=>p.id),['b','a']);
+});
+
+test('Seitenlayout füllt die Bildschirmhöhe und öffnet weitere Spalten',()=>{
+  const one=fitPageGrid(6,700,1400);assert.equal(one.cols,1);assert.equal(one.rows,6);assert.equal(one.overflow,false);
+  const many=fitPageGrid(65,700,1400);assert(many.cols>1);assert(many.rows*many.cols>=65);assert.equal(many.overflow,false);
+  const compact=fitPageGrid(95,550,1100);assert(compact.rows*compact.cols>=95);assert(compact.sidebarWidth<=1100-300);
+  const mobile=fitPageGrid(24,250,650,true);assert(mobile.cols>1);assert(mobile.rows*mobile.cols>=24);assert.equal(mobile.overflow,false);
+  const tooMany=fitPageGrid(200,100,400,true);assert.equal(tooMany.overflow,true);assert(tooMany.rows*tooMany.cols>=200);
+});
+test('Zielseitenhöhe begrenzt sich an die verfügbare Arbeitsfläche',()=>{
+  assert.equal(clampTrayHeight(200,800),200);assert.equal(clampTrayHeight(900,600),480);
+  assert.equal(clampTrayHeight(-10,600),86);assert.equal(clampTrayHeight(200,170),86);
+  assert.equal(clampTrayHeight('invalid',800),160);
+});
+test('Fotovorschau blättert in Timeline-Reihenfolge auch nach vorangestellten Suchseiten',()=>{
+  const a={id:'a'},b={id:'b'},c={id:'c'},d={id:'d'};
+  const loaded=new Map([[2,{items:[b,c]}],[3,{items:[c,d]}],[1,{items:[a,b]}]]);
+  const items=orderedTimelineAssets(loaded);
+  assert.deepEqual(items,[a,b,c,d]);
+  assert.strictEqual(previewNeighbor(items,'b',-1),a);
+  assert.strictEqual(previewNeighbor(items,'b',1),c);
+  assert.strictEqual(previewNeighbor(items,'d',1),null);
+  assert.strictEqual(previewNeighbor(items,'a',-1),null);
+  assert.strictEqual(previewNeighbor(items,'missing',1),null);
 });
