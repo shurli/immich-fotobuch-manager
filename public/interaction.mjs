@@ -97,3 +97,15 @@ export function previewNeighbor(items,id,direction){
   if(index<0||![-1,1].includes(direction))return null;
   return items[index+direction]||null;
 }
+
+// Convert a vertical mouse wheel to horizontal tray movement. Preserve the
+// dominant axis of a trackpad gesture and normalize line/page wheel units.
+export function trayWheelDelta(deltaX,deltaY,deltaMode=0,viewport=0){
+  const x=Number(deltaX)||0,y=Number(deltaY)||0;
+  const delta=Math.abs(x)>=Math.abs(y)?x:y;
+  const unit=deltaMode===1?16:deltaMode===2?Math.max(1,Number(viewport)||0):1;
+  return delta*unit;
+}
+export function trayPhotoWidth(clientHeight){
+  return Math.max(30,Math.floor(Math.max(0,Number(clientHeight)-4)*4/3));
+}

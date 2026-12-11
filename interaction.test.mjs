@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName} from './public/interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth} from './public/interaction.mjs';
 test('Zoom und Displayauflösung bestimmen die Immich-Bildgröße',()=>{
   assert.equal(photoImageSize(1200,12,1),'thumbnail');
   assert.equal(photoImageSize(1200,3,1),'preview');
@@ -93,4 +93,21 @@ test('Schnellanlegen validiert Seitennamen und hängt neue Seiten hinten an',()=
   assert.deepEqual(reconcilePageOrder(incoming,old.map(p=>p.id)).map(p=>p.id),['b','a','c']);
   const fit=fitPageGrid(old.length+1,700,1400);
   assert(fit.rows*fit.cols>=old.length+1);
+});
+
+test('Zielseiten-Mausrad scrollt horizontal und berücksichtigt die Scroll-Einheit',()=>{
+  assert.equal(trayWheelDelta(0,120),120);
+  assert.equal(trayWheelDelta(0,-120),-120);
+  assert.equal(trayWheelDelta(100,15),100);
+  assert.equal(trayWheelDelta(-100,15),-100);
+  assert.equal(trayWheelDelta(4,20),20);
+  assert.equal(trayWheelDelta(0,3,1),48);
+  assert.equal(trayWheelDelta(0,-1,2,640),-640);
+  assert.equal(trayWheelDelta(0,0),0);
+});
+test('Zielseitenfotos haben feste, von der Leistenhöhe abgeleitete Breiten',()=>{
+  assert.equal(trayPhotoWidth(64),80);
+  assert.equal(trayPhotoWidth(244),320);
+  assert.equal(trayPhotoWidth(0),30);
+  assert(trayPhotoWidth(244)*10>1200);
 });

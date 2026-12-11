@@ -1,4 +1,4 @@
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName} from './interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth} from './interaction.mjs';
 const $=id=>document.getElementById(id);
 const timeline=$('timeline'), photoPages=$('photoPages');
 let config, prefix, from='', to='', selected=null, pages=[], memberships=new Map(), ready=false;
@@ -7,6 +7,7 @@ let pending=new Set(), saveTimer, toastTimer, nextPage=null;
 let zoom=window.innerWidth<650?3:5, drag=null;
 let timelineImageSize='thumbnail', qualityTimer;
 let trayHeight=160, settingsOpen=false, layoutFrame=0, trayResize=null, previewState=null, previewBusy=false;
+let trayScrollKey=null;const trayScrollPositions=new Map();
 const key=()=>`immich-fotobuch:${config.scope}:${prefix}`;
 const prefixKey=()=>`immich-fotobuch:${config.scope}:last-prefix`;
 function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
@@ -103,11 +104,50 @@ function scheduleLayout(){
   if(layoutFrame)return;
   layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutPages();applyTrayHeight(false);schedulePhotoQuality();});
 }
+function syncTrayScroll(){
+  const root=$('trayPhotos'),slider=$('trayScroll');
+  const max=Math.max(0,root.scrollWidth-root.clientWidth);
+  slider.max=String(max);slider.value=String(Math.max(0,Math.min(max,root.scrollLeft)));
+  slider.disabled=max<1;
+  slider.setAttribute('aria-valuetext',max?Math.round(Number(slider.value)/max*100)+' %':'Alle Fotos sichtbar');
+}
+function sizeTrayPhotos(){
+  const tray=$('pageTray'),root=$('trayPhotos');
+  if(tray.hidden||!root.clientHeight)return;
+  // Overlay scrollbars on macOS and similar platforms may disappear. In that
+  // case show a permanent, synchronized horizontal range control instead.
+  tray.dataset.overlayScrollbar=String(root.offsetHeight-root.clientHeight<2);
+  const width=trayPhotoWidth(root.clientHeight);
+  root.style.setProperty('--tray-tile-width',width+'px');
+  syncTrayScroll();
+}
+const trayPhotos=$('trayPhotos');
+trayPhotos.addEventListener('wheel',e=>{
+  if(e.ctrlKey||e.metaKey||!e.cancelable||trayPhotos.scrollWidth<=trayPhotos.clientWidth)return;
+  const delta=trayWheelDelta(e.deltaX,e.deltaY,e.deltaMode,trayPhotos.clientWidth);
+  if(!delta)return;
+  e.preventDefault();trayPhotos.scrollLeft+=delta;
+},{passive:false});
+trayPhotos.addEventListener('scroll',syncTrayScroll,{passive:true});
+$('trayScroll').addEventListener('input',()=>{trayPhotos.scrollLeft=Number($('trayScroll').value);});
+trayPhotos.addEventListener('keydown',e=>{
+  if(e.target!==trayPhotos||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const max=Math.max(0,trayPhotos.scrollWidth-trayPhotos.clientWidth);
+  if(e.key==='Home')trayPhotos.scrollLeft=0;
+  else if(e.key==='End')trayPhotos.scrollLeft=max;
+  else{
+    const direction=['ArrowLeft','ArrowUp','PageUp'].includes(e.key)?-1:1;
+    const step=e.key.startsWith('Page')?trayPhotos.clientWidth:64;
+    trayPhotos.scrollLeft+=step*direction;
+  }
+});
 function applyTrayHeight(save=false,at=null){
   const workspace=$('workspace');
   const max=clampTrayHeight(700,workspace.clientHeight);
   const actual=clampTrayHeight(trayHeight,workspace.clientHeight);
-  $('pageTray').style.height=actual+'px';
+  $('pageTray').style.height=actual+'px';sizeTrayPhotos();
   const handle=$('trayHandle');
   handle.setAttribute('aria-valuemax',String(max));handle.setAttribute('aria-valuenow',String(actual));
   if(at)restorePosition(at);
@@ -200,7 +240,7 @@ function updateTimelineImage(img,id,size=timelineImageSize){
 function syncPhotoQuality(){
   timelineImageSize=photoImageSize(photoPages.clientWidth,zoom,window.devicePixelRatio||1);
   for(const [id,card] of cards)updateTimelineImage(card.img,id);
-  const traySize=photoImageSize(Math.max(0,$('trayPhotos').clientHeight-8)*4/3,1,window.devicePixelRatio||1,0);
+  const traySize=photoImageSize(trayPhotoWidth($('trayPhotos').clientHeight),1,window.devicePixelRatio||1,0);
   for(const img of $('trayPhotos').querySelectorAll('img[data-asset-id]'))updateTimelineImage(img,img.dataset.assetId,traySize);
 }
 function schedulePhotoQuality(){
@@ -258,24 +298,26 @@ function selectPage(id){
 }
 function renderTray(){
   const target=pages.find(p=>p.id===selected),root=$('trayPhotos'),tray=$('pageTray');
+  if(trayScrollKey&&root.querySelector('.tray-tile'))trayScrollPositions.set(trayScrollKey,root.scrollLeft);
+  trayScrollKey=target?JSON.stringify([prefix,target.id]):null;
   if(!target){tray.hidden=true;root.replaceChildren();return;}
   tray.hidden=false;applyTrayHeight(false);
   const ids=[];for(const [id,set] of memberships)if(set.has(target.id))ids.push(id);
   $('trayTitle').textContent=`${target.name} · ${ready?ids.length:'…'} Fotos`;
-  const scroll=root.scrollLeft;root.replaceChildren();
-  if(!ready){root.append(el('span','muted small','Zuordnung wird geladen …'));return;}
-  if(!ids.length){root.append(el('span','muted small','Noch keine Fotos – ziehe ein Foto aus der Timeline hierher.'));return;}
+  const scroll=trayScrollPositions.get(trayScrollKey)||0;root.replaceChildren();
+  if(!ready){root.append(el('span','muted small','Zuordnung wird geladen …'));sizeTrayPhotos();return;}
+  if(!ids.length){root.append(el('span','muted small','Noch keine Fotos – ziehe ein Foto aus der Timeline hierher.'));sizeTrayPhotos();return;}
   for(const id of ids){
     const asset=cards.get(id)?.asset||{id,name:'Foto '+id.slice(0,8)};
     const tile=el('div','tray-tile');
     const b=el('button','tray-image');b.type='button';b.title=asset.name+' · Vorschau / zurück in die Timeline ziehen';b.setAttribute('aria-label',asset.name+' in Vorschau öffnen');
     b.draggable=!changing&&!pending.size;b.addEventListener('dragstart',e=>startDrag(e,id,target.id));b.addEventListener('dragend',endDrag);
-    b.onclick=()=>showPreview(asset,'tray');const img=el('img');img.dataset.assetId=id;img.alt=asset.name;img.loading='lazy';img.draggable=false;updateTimelineImage(img,id,photoImageSize(Math.max(0,$('trayPhotos').clientHeight-8)*4/3,1,window.devicePixelRatio||1,0));b.append(img);
+    b.onclick=()=>showPreview(asset,'tray');const img=el('img');img.dataset.assetId=id;img.alt=asset.name;img.loading='lazy';img.draggable=false;updateTimelineImage(img,id,photoImageSize(trayPhotoWidth(root.clientHeight),1,window.devicePixelRatio||1,0));b.append(img);
     const remove=el('button','tray-remove','×');remove.type='button';remove.title=`Von ${target.name} entfernen`;remove.setAttribute('aria-label',remove.title);remove.disabled=changing||pending.size>0;
     remove.onclick=()=>changeAssignment(id,target.id,true);
     tile.append(b,remove);root.append(tile);
   }
-  root.scrollLeft=scroll;schedulePhotoQuality();
+  sizeTrayPhotos();root.scrollLeft=scroll;syncTrayScroll();schedulePhotoQuality();
 }
 async function editPage(page,remove=false){
   if(changing||pending.size)return;
@@ -304,6 +346,7 @@ $('zoom').addEventListener('input',()=>zoomTo($('zoom').value));
 if(typeof ResizeObserver==='function'){
   new ResizeObserver(schedulePhotoQuality).observe(photoPages);
   const observer=new ResizeObserver(scheduleLayout);observer.observe($('mainLayout'));observer.observe($('pages'));observer.observe($('workspace'));
+  new ResizeObserver(()=>{sizeTrayPhotos();schedulePhotoQuality();}).observe(trayPhotos);
 }
 window.addEventListener('resize',scheduleLayout);
 window.addEventListener('dragend',endDrag);
