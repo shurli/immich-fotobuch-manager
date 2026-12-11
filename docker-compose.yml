@@ -1,0 +1,25 @@
+services:
+  immich-fotobuch-manager:
+    container_name: immich-fotobuch-manager
+    build: .
+    image: immich-fotobuch-manager:local
+    ports:
+      - "${PORT:-3004}:${PORT:-3004}"
+    networks:
+      - immich
+    restart: unless-stopped
+    environment:
+      PORT: ${PORT:-3004}
+      IMMICH_URL: ${IMMICH_URL:-http://immich_server:2283}
+      IMMICH_PUBLIC_URL: ${IMMICH_PUBLIC_URL:-}
+      IMMICH_API_KEY: ${IMMICH_API_KEY:-}
+      FOTOBOOK_TAG_PREFIX: ${FOTOBOOK_TAG_PREFIX:-Fotobuch}
+      APP_USERNAME: ${APP_USERNAME:-}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+networks:
+  immich:
+    external: true
+    name: ${IMMICH_NETWORK:-immich_default}

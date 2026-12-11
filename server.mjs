@@ -1,0 +1,143 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIZE = 100;
+const TAG_SIZE = 500;
+const VERSION = '0.1.0';
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const digest = value => createHash('sha256').update(value).digest();
+const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
+const compare = (a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+
+export function prefixOf(raw) {
+  const value = String(raw ?? '').trim().replace(/\/+$/, '');
+  if (!value || value.length > 150 || value.split('/').some(s => !s.trim() || s !== s.trim() || /[\x00-\x1f]/.test(s))) throw fail(400, 'Gültiges, nicht leeres Tag-Präfix angeben.');
+  return value;
+}
+export function pageTags(tags, prefix) {
+  const start = `${prefixOf(prefix)}/`;
+  if (!Array.isArray(tags)) throw fail(502, 'Unerwartete Antwort der Immich-Tag-API.');
+  return tags.filter(t => UUID.test(t.id) && typeof t.value === 'string' && t.value.startsWith(start) && t.value.length > start.length && !t.value.slice(start.length).includes('/'))
+    .map(t => ({id:t.id, name:t.value.slice(start.length), value:t.value}))
+    .sort((a,b) => compare(a.name,b.name));
+}
+function uuid(value) { if (!UUID.test(value ?? '')) throw fail(400, 'Ungültige ID.'); return value; }
+function bounds(query) {
+  const result = {};
+  for (const [q,k] of [['after','takenAfter'],['before','takenBefore']]) {
+    const value = query.get(q);
+    if (value) {
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) throw fail(400, 'Ungültige Datumsgrenze.');
+      result[k] = new Date(value).toISOString();
+    }
+  }
+  if (result.takenAfter && result.takenBefore && result.takenAfter > result.takenBefore) throw fail(400,'Startdatum liegt nach dem Enddatum.');
+  return result;
+}
+function pageNumber(raw) { const n = Number(raw || 1); if (!Number.isSafeInteger(n) || n < 1 || n > 100000) throw fail(400,'Ungültige Seitennummer der Timeline.'); return n; }
+function json(res, status, value) { res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}); res.end(JSON.stringify(value)); }
+async function body(req) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '') || req.headers['x-fotobuch-action'] !== '1') throw fail(403,'Aktionsheader und JSON erforderlich.');
+  let length=0; const chunks=[];
+  for await (const chunk of req) { length+=chunk.length; if(length>100000) throw fail(413,'Anfrage zu groß.'); chunks.push(chunk); }
+  try { const data=JSON.parse(Buffer.concat(chunks).toString()); if (!data || Array.isArray(data) || typeof data!=='object') throw new Error(); return data; } catch { throw fail(400,'Ungültiges JSON.'); }
+}
+async function mapLimit(values, limit, fn) {
+  const results = new Array(values.length); let cursor = 0;
+  await Promise.all(Array.from({length:Math.min(limit, values.length)}, async()=>{ while(cursor<values.length){const i=cursor++; results[i]=await fn(values[i]);} }));
+  return results;
+}
+export function createApp(env = process.env) {
+  const url = (env.IMMICH_URL || 'http://immich_server:2283').replace(/\/+$/, '').replace(/\/api$/, '');
+  const publicUrl = (env.IMMICH_PUBLIC_URL || url).replace(/\/+$/, '').replace(/\/api$/, '');
+  for (const value of [url, publicUrl]) if (!['http:','https:'].includes(new URL(value).protocol)) throw new Error('IMMICH_URL muss HTTP(S) verwenden.');
+  const key = env.IMMICH_API_KEY || '';
+  const user = env.APP_USERNAME || '', password = env.APP_PASSWORD || '';
+  if (!!user !== !!password) throw new Error('APP_USERNAME und APP_PASSWORD gemeinsam konfigurieren.');
+  const defaultPrefix = prefixOf(env.FOTOBOOK_TAG_PREFIX || 'Fotobuch');
+  const scope = createHash('sha256').update(`${url}\0${key}`).digest('hex').slice(0,20);
+  const timeout = Number(env.REQUEST_TIMEOUT_MS || 30000);
+  async function immich(route, method='GET', payload) {
+    if (!key) throw fail(503,'IMMICH_API_KEY ist nicht konfiguriert.');
+    let r;
+    try { r = await fetch(`${url}/api${route}`, {method, headers:{'x-api-key':key, ...(payload===undefined?{}:{'Content-Type':'application/json'})}, body:payload===undefined?undefined:JSON.stringify(payload), redirect:'error', signal:AbortSignal.timeout(timeout)}); }
+    catch { throw fail(502,'Immich ist nicht erreichbar oder antwortet zu langsam.'); }
+    if (!r.ok) throw fail(r.status===401||r.status===403?403:502,`Immich ${method} ${route.split('?')[0]}: HTTP ${r.status}. API-Rechte und Version prüfen.`);
+    return r;
+  }
+  async function api(route, method, payload) { const r=await immich(route,method,payload); return r.status===204?null:r.json(); }
+  async function tags(prefix) { return pageTags(await api('/tags'),prefix); }
+  async function search(filter, page, size) {
+    const data=await api('/search/metadata','POST',{type:'IMAGE',visibility:'timeline',page,size,order:'asc',withExif:false,withPeople:false,withStacked:false,...filter});
+    const c=data?.assets ?? data;
+    if(!Array.isArray(c?.items)) throw fail(502,'Unerwartete Antwort der Immich-Suche.');
+    const next=Number(c.nextPage);
+    return {items:c.items,nextPage:Number.isSafeInteger(next)&&next>page?next:c.items.length===size?page+1:null};
+  }
+  async function tagMembers(tagId, filter) {
+    const ids=new Set(); let page=1;
+    while(page!==null){
+      const result=await search({...filter,tagIds:[tagId]},page,TAG_SIZE);
+      let added=0; for(const a of result.items) if(UUID.test(a.id)&&!ids.has(a.id)){ids.add(a.id);added++;}
+      if(result.nextPage!==null&&!added) throw fail(502,'Immich liefert wiederholte Suchseiten.');
+      page=result.nextPage;
+    }
+    return [...ids];
+  }
+  const files = {'/':['index.html','text/html'], '/assets/app.js':['app.js','text/javascript'], '/assets/styles.css':['styles.css','text/css']};
+  return http.createServer(async (req,res)=>{
+    try {
+      const u=new URL(req.url,'http://localhost'); const method=req.method; const p=u.pathname;
+      if (p==='/healthz' && method==='GET') return json(res,200,{ok:true,version:VERSION});
+      if(user && !safeEqual(req.headers.authorization||'',`Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`)) {res.setHeader('WWW-Authenticate','Basic realm="Immich Fotobuch Manager"');return json(res,401,{error:'Anmeldung erforderlich.'});}
+      res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('X-Frame-Options','DENY');
+      if (method==='GET' && p==='/api/config') return json(res,200,{version:VERSION,defaultPrefix,publicUrl,scope,configured:!!key});
+      if (method==='GET' && p==='/api/pages') return json(res,200,await tags(prefixOf(u.searchParams.get('prefix'))));
+      if (method==='POST' && p==='/api/pages') {
+        const b=await body(req); const prefix=prefixOf(b.prefix);
+        if(!Array.isArray(b.names)||!b.names.length||b.names.length>200) throw fail(400,'1 bis 200 Seitennamen angeben.');
+        const names=[...new Set(b.names.map(n=>String(n).trim()))];
+        if(names.some(n=>!n||n.length>100||n.includes('/')||/[\x00-\x1f]/.test(n))) throw fail(400,'Seitennamen dürfen nicht leer sein oder / enthalten.');
+        await api('/tags','PUT',{tags:names.map(n=>`${prefix}/${n}`)});
+        return json(res,200,await tags(prefix));
+      }
+      if (method==='GET' && p==='/api/timeline') {
+        const page=pageNumber(u.searchParams.get('page')); const r=await search(bounds(u.searchParams),page,SIZE);
+        return json(res,200,{page,nextPage:r.nextPage,items:r.items.filter(a=>UUID.test(a.id)).map(a=>({id:a.id,name:a.originalFileName||'Foto',date:a.localDateTime||a.fileCreatedAt, takenAt:a.fileCreatedAt||a.localDateTime}))});
+      }
+      if (method==='GET' && p==='/api/memberships') {
+        const pages=await tags(prefixOf(u.searchParams.get('prefix'))); const filter=bounds(u.searchParams);
+        const members=await mapLimit(pages,4,async t=>({tagId:t.id,assetIds:await tagMembers(t.id,filter)}));
+        return json(res,200,members);
+      }
+      const membership=p.match(/^\/api\/pages\/([^/]+)\/assets$/);
+      if (membership && (method==='PUT'||method==='DELETE')) {
+        const b=await body(req); const tagId=uuid(membership[1]);
+        if(!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200) throw fail(400,'1 bis 200 Foto-IDs angeben.');
+        const ids=[...new Set(b.ids.map(uuid))];
+        if(!(await tags(prefixOf(b.prefix))).some(t=>t.id===tagId)) throw fail(403,'Nur Seitentags des gewählten Präfixes sind erlaubt.');
+        const result=await api(`/tags/${tagId}/assets`,method,{ids});
+        if(!Array.isArray(result)) throw fail(502,'Unerwartete Antwort der Tag-Zuordnung. Bitte neu laden.');
+        const successIds=[],failures=[];
+        for(const id of ids){const row=result.find(x=>x.id===id); if(row?.success===true|| (method==='PUT'&&row?.error==='duplicate') || (method==='DELETE'&&row?.error==='not_found')) successIds.push(id); else failures.push({id,error:row?.error||'Keine Bestätigung von Immich'});}
+        return json(res,200,{successIds,failures});
+      }
+      const thumb=p.match(/^\/api\/thumbnail\/([^/]+)$/);
+      if(method==='GET'&&thumb){
+        const size=u.searchParams.get('size')==='preview'?'preview':'thumbnail'; const r=await immich(`/assets/${uuid(thumb[1])}/thumbnail?size=${size}`);
+        const type=r.headers.get('content-type')||''; if(!type.startsWith('image/')||type==='image/svg+xml') throw fail(502,'Immich lieferte kein Rasterbild.');
+        res.writeHead(200,{'Content-Type':type,'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'}); res.end(Buffer.from(await r.arrayBuffer())); return;
+      }
+      if(method==='GET' && files[p]){const [file,mime]=files[p]; const content=await readFile(resolve(ROOT,'public',file));res.writeHead(200,{'Content-Type':`${mime}; charset=utf-8`,'Cache-Control':'no-cache','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});return res.end(content);}
+      return json(res,404,{error:'Nicht gefunden.'});
+    } catch (e) { if(res.headersSent) return res.destroy(); const status=e.status||500; if(status===500) console.error(e.message); return json(res,status,{error:e.status?e.message:'Interner Fehler. Server-Log prüfen.'}); }
+  });
+}
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const port=Number(process.env.PORT||3004);createApp().listen(port,'0.0.0.0',()=>console.log(`Immich Fotobuch Manager ${VERSION} auf :${port}`));
+}
