@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -25,6 +25,12 @@ export function pageTags(tags, prefix) {
   return tags.filter(t => UUID.test(t.id) && typeof t.value === 'string' && t.value.startsWith(start) && t.value.length > start.length && !t.value.slice(start.length).includes('/'))
     .map(t => ({id:t.id, name:t.value.slice(start.length), value:t.value}))
     .sort((a,b) => compare(a.name,b.name));
+}
+function pageName(raw) {
+  if(typeof raw!=='string') throw fail(400,'Seitennamen müssen Text sein.');
+  const value=raw.trim();
+  if(!value||value.length>100||value.includes('/')||/[\x00-\x1f]/.test(value)) throw fail(400,'Seitennamen dürfen nicht leer sein oder / enthalten.');
+  return value;
 }
 function uuid(value) { if (!UUID.test(value ?? '')) throw fail(400, 'Ungültige ID.'); return value; }
 function bounds(query) {
@@ -67,7 +73,7 @@ export function createApp(env = process.env) {
     let r;
     try { r = await fetch(`${url}/api${route}`, {method, headers:{'x-api-key':key, ...(payload===undefined?{}:{'Content-Type':'application/json'})}, body:payload===undefined?undefined:JSON.stringify(payload), redirect:'error', signal:AbortSignal.timeout(timeout)}); }
     catch { throw fail(502,'Immich ist nicht erreichbar oder antwortet zu langsam.'); }
-    if (!r.ok) throw fail(r.status===401||r.status===403?403:502,`Immich ${method} ${route.split('?')[0]}: HTTP ${r.status}. API-Rechte und Version prüfen.`);
+    if (!r.ok) throw Object.assign(fail(r.status===401||r.status===403?403:502,`Immich ${method} ${route.split('?')[0]}: HTTP ${r.status}. API-Rechte und Version prüfen.`),{upstreamStatus:r.status});
     return r;
   }
   async function api(route, method, payload) { const r=await immich(route,method,payload); return r.status===204?null:r.json(); }
@@ -101,10 +107,35 @@ export function createApp(env = process.env) {
       if (method==='POST' && p==='/api/pages') {
         const b=await body(req); const prefix=prefixOf(b.prefix);
         if(!Array.isArray(b.names)||!b.names.length||b.names.length>200) throw fail(400,'1 bis 200 Seitennamen angeben.');
-        const names=[...new Set(b.names.map(n=>String(n).trim()))];
-        if(names.some(n=>!n||n.length>100||n.includes('/')||/[\x00-\x1f]/.test(n))) throw fail(400,'Seitennamen dürfen nicht leer sein oder / enthalten.');
+        const names=[...new Set(b.names.map(pageName))];
         await api('/tags','PUT',{tags:names.map(n=>`${prefix}/${n}`)});
         return json(res,200,await tags(prefix));
+      }
+      const pageRoute=p.match(/^\/api\/pages\/([^/]+)$/);
+      if(pageRoute && (method==='PATCH'||method==='DELETE')){
+        const b=await body(req); const prefix=prefixOf(b.prefix), tagId=uuid(pageRoute[1]);
+        const all=await api('/tags');
+        const page=pageTags(all,prefix).find(t=>t.id===tagId);
+        if(!page) throw fail(403,'Nur Seitentags des gewählten Präfixes sind erlaubt.');
+        if(all.some(t=>typeof t.value==='string'&&t.value.startsWith(page.value+'/'))) throw fail(409,'Diese Seite enthält Untertags. Bitte zuerst die Untertags in Immich bearbeiten.');
+        if(method==='PATCH'){
+          const name=pageName(b.name), value=`${prefix}/${name}`;
+          if(name!==page.name){
+            if(all.some(t=>t.id!==tagId&&t.value===value)) throw fail(409,'Eine Seite mit diesem Namen existiert bereits.');
+            // Native tag rename preserves the tag ID and all existing asset assignments.
+            try { await api(`/tags/${tagId}`,'PATCH',{name}); }
+            catch(e){ if(![404,405,501].includes(e.upstreamStatus))throw e; await api(`/tags/${tagId}`,'PUT',{name}); }
+          }
+          const updated=await tags(prefix);
+          if(!updated.some(t=>t.id===tagId&&t.value===value)) throw fail(502,'Immich bestätigt die Umbenennung nicht. Die Immich-Version muss Tag-Umbenennung unterstützen. Bitte neu laden.');
+          return json(res,200,{pages:updated});
+        }
+        // The confirmation applies to the whole tag, not only the current date range.
+        if(b.confirm!==page.value) throw fail(400,'Bitte das Löschen dieser Seite ausdrücklich bestätigen.');
+        await api(`/tags/${tagId}`,'DELETE');
+        const updated=await tags(prefix);
+        if(updated.some(t=>t.id===tagId)) throw fail(502,'Immich bestätigt das Löschen nicht. Bitte neu laden.');
+        return json(res,200,{pages:updated});
       }
       if (method==='GET' && p==='/api/timeline') {
         const page=pageNumber(u.searchParams.get('page')); const r=await search(bounds(u.searchParams),page,SIZE);

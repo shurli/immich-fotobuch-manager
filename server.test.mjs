@@ -19,6 +19,20 @@ async function mock(t){
     if(req.headers['x-api-key']!=='secret')return send({},403);
     if(req.url==='/api/tags'&&req.method==='GET')return send(tags);
     if(req.url==='/api/tags'&&req.method==='PUT'){for(const value of b.tags){if(!tags.some(x=>x.value===value)){const newId=id(tags.length+10);tags.push(tag(newId,value));membership.set(newId,new Set());}}return send(tags);}
+    const tagRoute=req.url.match(/^\/api\/tags\/([^/]+)$/);
+    if(tagRoute){
+      const index=tags.findIndex(x=>x.id===tagRoute[1]);
+      if(index<0)return send({},404);
+      if(req.method==='PATCH'||req.method==='PUT'){
+        const current=tags[index], parts=current.value.split('/');
+        parts[parts.length-1]=b.name;
+        current.value=parts.join('/');
+        return send(current);
+      }
+      if(req.method==='DELETE'){
+        membership.delete(tags[index].id);tags.splice(index,1);res.writeHead(204);return res.end();
+      }
+    }
     if(req.url==='/api/search/metadata'&&req.method==='POST'){
       const ids=b.tagIds?Array.from(membership.get(b.tagIds[0])||[]):[A,B];
       const items=(b.page===1?ids:[]).map(id=>({id,originalFileName:`${id}.jpg`,fileCreatedAt:'2026-01-02T10:00:00Z',localDateTime:'2026-01-02T11:00:00Z'}));
@@ -31,7 +45,7 @@ async function mock(t){
   const upstreamUrl=await listen(upstream);const server=createApp({IMMICH_URL:upstreamUrl,IMMICH_API_KEY:'secret',APP_USERNAME:'test',APP_PASSWORD:'pass'});const url=await listen(server);
   t.after(()=>{server.closeAllConnections();server.close();upstream.closeAllConnections();upstream.close();});
   async function req(path,method='GET',b,auth=true){const headers={...(auth?{Authorization:`Basic ${Buffer.from('test:pass').toString('base64')}`} : {}),...(b?{'Content-Type':'application/json','x-fotobuch-action':'1'}:{})};const r=await fetch(url+path,{method,headers,body:b?JSON.stringify(b):undefined});return {status:r.status,data:await r.json()};}
-  return {req,membership,calls};
+  return {req,membership,calls,tags};
 }
 const idInvalid=id(999);
 const query=`prefix=${encodeURIComponent(prefix)}`;
@@ -59,4 +73,29 @@ test('Seitentags vorab anlegen, Upsert wiederholbar; fremde Ziele ablehnen',asyn
   assert.equal((await req('/api/timeline?page=0')).status,400);
   assert.equal((await req('/api/config','GET',undefined,false)).status,401);
   const cfg=await req('/api/config');assert(!JSON.stringify(cfg.data).includes('secret'));
+});
+
+test('Seite umbenennen: gleiche Tag-ID, alle Zuordnungen bleiben, Konflikte ablehnen',async t=>{
+  const {req,membership,calls,tags}=await mock(t);
+  const rename=await req(`/api/pages/${P1}`,'PATCH',{prefix,name:'Ausflug'});
+  assert.equal(rename.status,200);assert(rename.data.pages.some(p=>p.id===P1&&p.name==='Ausflug'));
+  assert(membership.get(P1).has(A));assert(membership.get(OUT).has(A));
+  assert.deepEqual(calls.find(c=>c.method==='PATCH').body,{name:'Ausflug'});
+  assert.equal((await req(`/api/pages/${P1}`,'PATCH',{prefix,name:'Seite 02'})).status,409);
+  assert.equal((await req(`/api/pages/${P1}`,'PATCH',{prefix,name:'x/y'})).status,400);
+  assert.equal((await req(`/api/pages/${OUT}`,'PATCH',{prefix,name:'Fremd'})).status,403);
+  tags.push(tag(id(9),`${prefix}/Ausflug/Untertag`));
+  assert.equal((await req(`/api/pages/${P1}`,'PATCH',{prefix,name:'Anders'})).status,409);
+  assert.equal((await req(`/api/pages/${P1}`,'DELETE',{prefix,confirm:`${prefix}/Ausflug`})).status,409);
+});
+test('Seite löschen: explizite Bestätigung, andere Tags und Fotos unberührt',async t=>{
+  const {req,membership,calls}=await mock(t);
+  assert.equal((await req(`/api/pages/${P1}`,'DELETE',{prefix})).status,400);
+  assert.equal((await req(`/api/pages/${OUT}`,'DELETE',{prefix,confirm:'Privat/Andere'})).status,403);
+  assert.equal((await req(`/api/pages/${P2}/assets`,'PUT',{prefix,ids:[A]})).status,200);
+  const removed=await req(`/api/pages/${P1}`,'DELETE',{prefix,confirm:`${prefix}/Seite 01`});
+  assert.equal(removed.status,200);assert(!removed.data.pages.some(p=>p.id===P1));assert(!membership.has(P1));
+  assert(membership.get(P2).has(A));assert(membership.get(OUT).has(A));
+  assert.equal(calls.filter(c=>c.method==='DELETE'&&c.url===`/api/tags/${P1}`).length,1);
+  assert.equal((await req('/api/timeline')).data.items.length,2);
 });

@@ -3,6 +3,7 @@ const timeline=$('timeline'), photoPages=$('photoPages');
 let config, prefix, from='', to='', selected=null, pages=[], memberships=new Map(), ready=false;
 let loaded=new Map(), cards=new Map(), generation=0, loading=false, changing=false, saving=false, initialized=false;
 let pending=new Set(), saveTimer, toastTimer, nextPage=null;
+let zoom=window.innerWidth<650?3:5, drag=null;
 const key=()=>`immich-fotobuch:${config.scope}:${prefix}`;
 const prefixKey=()=>`immich-fotobuch:${config.scope}:last-prefix`;
 function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
@@ -14,25 +15,138 @@ async function request(path,method='GET',body){const r=await fetch(path,{method,
 function normalizePrefix(p){const v=p.trim().replace(/\/+$/,'');if(!v||v.split('/').some(s=>!s.trim()||s!==s.trim()))throw new Error('Bitte gültiges Präfix angeben, z. B. Fotobuch/2026.');return v;}
 function query(includePrefix=false){const q=new URLSearchParams();if(includePrefix)q.set('prefix',prefix);if(from){const start=new Date(`${from}T00:00:00`);q.set('after',start.toISOString());}if(to){const end=new Date(`${to}T00:00:00`);end.setDate(end.getDate()+1);end.setMilliseconds(-1);q.set('before',end.toISOString());}return q;}
 function anchor(){const v=timeline.getBoundingClientRect();for(const section of photoPages.children){if(section.getBoundingClientRect().bottom<=v.top)continue;for(const card of section.querySelectorAll('.photo')){const r=card.getBoundingClientRect();if(r.bottom>v.top&&r.top<v.bottom)return {id:card.dataset.id,page:Number(section.dataset.page),offset:r.top-v.top};}}return null;}
-function persist(){if(!config||!initialized||changing)return;write(prefixKey(),prefix);const previous=read(key())||{};write(key(),{from,to,selected,anchor:anchor()||((previous.from===from&&previous.to===to)?previous.anchor:null)||null});}
+function persist(){if(!config||!initialized||changing)return;write(prefixKey(),prefix);const previous=read(key())||{};write(key(),{from,to,selected,zoom,anchor:anchor()||((previous.from===from&&previous.to===to)?previous.anchor:null)||null});}
 function restorePosition(a){if(!a)return;const card=cards.get(a.id)?.node;if(card){timeline.scrollTop+=card.getBoundingClientRect().top-timeline.getBoundingClientRect().top-(Number(a.offset)||0);}else notify('Letztes Foto nicht gefunden; Timeline am gespeicherten Abschnitt geöffnet.');}
 function assigned(id){return memberships.get(id)||new Set();}
-function renderPages(){const root=$('pages');root.replaceChildren();if(!pages.length)root.append(el('p','muted','Keine Seiten unter diesem Präfix. Lege oben die gewünschten Seiten an.'));const counts=new Map();for(const set of memberships.values())for(const id of set)counts.set(id,(counts.get(id)||0)+1);for(const page of pages){const b=el('button',`page-button${selected===page.id?' active':''}`);b.type='button';b.setAttribute('aria-pressed',String(selected===page.id));b.append(el('span','',page.name),el('span','',ready?String(counts.get(page.id)||0):'…'));b.disabled=changing||pending.size>0;b.onclick=()=>{selected=page.id;renderPages();refreshCards();persist();};root.append(b);}const page=pages.find(t=>t.id===selected);$('target').textContent=page?`Ziel: ${page.name}`:'Zielseite wählen';$('targetHint').textContent=page?'Foto über die Zuordnungsschaltfläche hinzufügen oder entfernen.':'Links eine Seite auswählen.';$('clear').disabled=!page||changing||pending.size>0;}
-function refreshCard(id){const entry=cards.get(id);if(!entry)return;const {node,chips,button}=entry;const set=assigned(id);const target=pages.find(p=>p.id===selected);const onTarget=!!target&&set.has(target.id);const otherPages=pages.filter(p=>set.has(p.id)&&p.id!==selected);node.classList.toggle('assigned',onTarget);node.classList.toggle('other',otherPages.length>0);chips.replaceChildren();if(!ready){chips.append(el('span','muted small','Zuordnung wird geprüft …'));}else if(!set.size){chips.append(el('span','muted small','Noch nicht verwendet'));}else{for(const t of pages.filter(p=>set.has(p.id)))chips.append(el('span','chip',t.name));if(otherPages.length)chips.append(el('span','warning',selected?'Auch auf anderer Seite':'Bereits verwendet'));}button.textContent=pending.has(id)?'Speichern …':!target?'Zielseite wählen':onTarget?'✓ Entfernen':otherPages.length?'⚠ Zusätzlich hinzufügen':'+ Hinzufügen';button.className=`assign${onTarget?' selected':otherPages.length?' reuse':''}`;button.disabled=!ready||!target||changing||pending.has(id);button.title=target?`${onTarget?'Entfernen von':'Hinzufügen zu'} ${target.name}`:'Links Zielseite auswählen';}
+function zoomTo(value,keepPosition=true){
+  const before=keepPosition?anchor():null;
+  const n=Number(value);zoom=Number.isInteger(n)?Math.max(1,Math.min(12,n)):5;
+  photoPages.dataset.cols=String(zoom);$('zoom').value=String(zoom);$('zoomValue').textContent=String(zoom);
+  if(before)restorePosition(before);
+  if(keepPosition){persist();maybeMore();}
+}
+function endDrag(){
+  drag=null;document.body.classList.remove('dragging-photo','dragging-page-photo');
+  document.querySelectorAll('.drop-active').forEach(n=>n.classList.remove('drop-active'));
+  $('unassignDrop').hidden=true;
+}
+function startDrag(e,id,source=null){
+  if(changing||!ready||pending.size||!e.dataTransfer||(source&&!assigned(id).has(source))){e.preventDefault();return;}
+  drag={id,source,gen:generation};
+  e.dataTransfer.effectAllowed='copyMove';
+  e.dataTransfer.setData('application/x-immich-fotobuch-photo',JSON.stringify({id,source}));
+  e.dataTransfer.setData('text/plain',id);
+  document.body.classList.add('dragging-photo');
+  if(source){document.body.classList.add('dragging-page-photo');$('unassignDrop').hidden=false;}
+}
+function dragTarget(node,accept,handle,effect){
+  node.addEventListener('dragover',e=>{
+    if(!drag||drag.gen!==generation||!accept(drag)||changing||!ready||pending.size)return;
+    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect=effect;node.classList.add('drop-active');
+  });
+  node.addEventListener('dragleave',e=>{if(!node.contains(e.relatedTarget))node.classList.remove('drop-active');});
+  node.addEventListener('drop',e=>{
+    if(!drag||drag.gen!==generation||!accept(drag)||changing||!ready||pending.size)return;
+    e.preventDefault();e.stopPropagation();const item=drag;endDrag();handle(item);
+  });
+}
+function selectPage(id){
+  if(changing||pending.size)return;const before=anchor();selected=id;renderPages();refreshCards();if(before)restorePosition(before);persist();
+}
+function renderTray(){
+  const target=pages.find(p=>p.id===selected),root=$('trayPhotos'),tray=$('pageTray');
+  if(!target){tray.hidden=true;root.replaceChildren();return;}
+  tray.hidden=false;
+  const ids=[];for(const [id,set] of memberships)if(set.has(target.id))ids.push(id);
+  $('trayTitle').textContent=`${target.name} · ${ready?ids.length:'…'} Fotos`;
+  const scroll=root.scrollLeft;root.replaceChildren();
+  if(!ready){root.append(el('span','muted small','Zuordnung wird geladen …'));return;}
+  if(!ids.length){root.append(el('span','muted small','Noch keine Fotos im gewählten Zeitraum.'));return;}
+  for(const id of ids){
+    const asset=cards.get(id)?.asset||{id,name:'Foto '+id.slice(0,8)};
+    const tile=el('div','tray-tile');
+    const b=el('button','tray-image');b.type='button';b.title=asset.name+' · Vorschau / zurück in die Timeline ziehen';b.setAttribute('aria-label',asset.name+' in Vorschau öffnen');
+    b.draggable=!changing&&!pending.size;b.addEventListener('dragstart',e=>startDrag(e,id,target.id));b.addEventListener('dragend',endDrag);
+    b.onclick=()=>showPreview(asset);const img=el('img');img.src=`/api/thumbnail/${id}`;img.alt=asset.name;img.loading='lazy';img.draggable=false;b.append(img);
+    const remove=el('button','tray-remove','×');remove.type='button';remove.title=`Von ${target.name} entfernen`;remove.setAttribute('aria-label',remove.title);remove.disabled=changing||pending.size>0;
+    remove.onclick=()=>changeAssignment(id,target.id,true);
+    tile.append(b,remove);root.append(tile);
+  }
+  root.scrollLeft=scroll;
+}
+async function editPage(page,remove=false){
+  if(changing||pending.size)return;
+  let payload={prefix};
+  if(remove){
+    if(!confirm(`Seite „${page.name}“ wirklich löschen? Alle Zuordnungen zu dieser Seite werden auch außerhalb des gewählten Datumsbereichs entfernt. Die Fotos und ihre anderen Tags bleiben erhalten.`))return;
+    payload.confirm=page.value;
+  }else{
+    const name=prompt('Neuer Seitenname',page.name);if(name===null)return;
+    const trimmed=name.trim();if(trimmed===page.name)return;
+    if(!trimmed||trimmed.includes('/')||trimmed.length>100)return notify('Gültigen Seitennamen ohne / eingeben.');
+    payload.name=trimmed;
+  }
+  const before=anchor();persist();setBusy(true);refreshCards();
+  try{
+    const result=await request(`/api/pages/${page.id}`,remove?'DELETE':'PATCH',payload);pages=result.pages;
+    if(remove){for(const set of memberships.values())set.delete(page.id);if(selected===page.id)selected=null;}
+    notify(remove?'Seite gelöscht. Fotos bleiben erhalten.':'Seite umbenannt.');
+  }catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}
+  finally{setBusy(false);refreshCards();if(before)restorePosition(before);persist();}
+}
+dragTarget(timeline,d=>!!d.source,d=>changeAssignment(d.id,d.source,true),'move');
+dragTarget($('unassignDrop'),d=>!!d.source,d=>changeAssignment(d.id,d.source,true),'move');
+$('zoom').addEventListener('input',()=>zoomTo($('zoom').value));
+
+function renderPages(){
+  const root=$('pages'),scroll=root.scrollTop;root.replaceChildren();
+  if(!pages.length)root.append(el('p','muted','Keine Seiten unter diesem Präfix. Lege oben die gewünschten Seiten an.'));
+  const counts=new Map();for(const set of memberships.values())for(const id of set)counts.set(id,(counts.get(id)||0)+1);
+  for(const page of pages){
+    const row=el('div','page-row');
+    const b=el('button',`page-button${selected===page.id?' active':''}`);b.type='button';b.setAttribute('aria-pressed',String(selected===page.id));
+    b.append(el('span','',page.name),el('span','',ready?String(counts.get(page.id)||0):'…'));b.disabled=changing||pending.size>0;b.onclick=()=>selectPage(page.id);
+    row.title='Foto hier ablegen, um es dieser Seite hinzuzufügen';
+    dragTarget(row,d=>d.source!==page.id&&!assigned(d.id).has(page.id),d=>changeAssignment(d.id,page.id,false),'copy');
+    const rename=el('button','page-action','✎');rename.type='button';rename.title=`${page.name} umbenennen`;rename.setAttribute('aria-label',rename.title);rename.disabled=changing||pending.size>0;rename.onclick=()=>editPage(page);
+    const remove=el('button','page-action danger','×');remove.type='button';remove.title=`${page.name} löschen`;remove.setAttribute('aria-label',remove.title);remove.disabled=changing||pending.size>0;remove.onclick=()=>editPage(page,true);
+    row.append(b,rename,remove);root.append(row);
+  }
+  root.scrollTop=scroll;
+  const page=pages.find(t=>t.id===selected);$('target').textContent=page?`Ziel: ${page.name}`:'Zielseite wählen';
+  $('targetHint').textContent=page?'Klick oder Drag & Drop · Mehrfachzuordnung möglich.':'Links eine Seite auswählen oder ein Foto auf eine Seite ziehen.';
+  $('clear').disabled=!page||changing||pending.size>0;renderTray();
+}
+function refreshCard(id){const entry=cards.get(id);if(!entry)return;const {node,chips,button}=entry;const set=assigned(id);const target=pages.find(p=>p.id===selected);const onTarget=!!target&&set.has(target.id);const otherPages=pages.filter(p=>set.has(p.id)&&p.id!==selected);node.classList.toggle('assigned',onTarget);node.classList.toggle('other',otherPages.length>0);chips.replaceChildren();if(!ready){chips.append(el('span','muted small','Zuordnung wird geprüft …'));}else if(!set.size){chips.append(el('span','muted small','Noch nicht verwendet'));}else{for(const t of pages.filter(p=>set.has(p.id)))chips.append(el('span','chip',t.name));if(otherPages.length)chips.append(el('span','warning',selected?'Auch auf anderer Seite':'Bereits verwendet'));}button.textContent=pending.has(id)?'Speichern …':!target?'Zielseite wählen':onTarget?'✓ Entfernen':otherPages.length?'⚠ Zusätzlich hinzufügen':'+ Hinzufügen';button.className=`assign${onTarget?' selected':otherPages.length?' reuse':''}`;button.disabled=!ready||!target||changing||pending.size>0;button.title=target?`${onTarget?'Entfernen von':'Hinzufügen zu'} ${target.name}`:'Links Zielseite auswählen';}
 function refreshCards(){for(const id of cards.keys())refreshCard(id);}
 function showPreview(asset){$('previewName').textContent=asset.name;$('previewImage').src=`/api/thumbnail/${asset.id}?size=preview`;$('openImmich').href=`${config.publicUrl}/photos/${asset.id}`;$('preview').showModal();}
-async function toggle(id){if(!ready||changing||pending.has(id)||!selected)return;const target=selected;const page=pages.find(p=>p.id===target);if(!page)return;const set=assigned(id);const remove=set.has(target);const other=pages.filter(p=>set.has(p.id)&&p.id!==target);if(!remove&&other.length&&!confirm(`Dieses Foto ist bereits auf ${other.map(p=>p.name).join(', ')}. Zusätzlich auf ${page.name} verwenden?`))return;pending.add(id);renderPages();refreshCard(id);persist();try{const result=await request(`/api/pages/${target}/assets`,remove?'DELETE':'PUT',{prefix,ids:[id]});if(!result.successIds.includes(id))throw new Error(result.failures[0]?.error||'Zuordnung fehlgeschlagen.');if(remove)set.delete(target);else set.add(target);memberships.set(id,set);notify(remove?`Von ${page.name} entfernt.`:`Zu ${page.name} hinzugefügt.`);}catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}finally{const before=anchor();pending.delete(id);renderPages();refreshCard(id);restorePosition(before);persist();}}
+function toggle(id){if(selected)changeAssignment(id,selected,assigned(id).has(selected));}
+async function changeAssignment(id,target,remove){
+  if(!ready||changing||pending.size||!target)return;
+  const page=pages.find(p=>p.id===target);if(!page)return;
+  const set=assigned(id);if(set.has(target)===!remove)return;
+  const other=pages.filter(p=>set.has(p.id)&&p.id!==target);
+  if(!remove&&other.length&&!confirm(`Dieses Foto ist bereits auf ${other.map(p=>p.name).join(', ')}. Zusätzlich auf ${page.name} verwenden?`))return;
+  const before=anchor();pending.add(id);renderPages();refreshCards();persist();
+  try{
+    const result=await request(`/api/pages/${target}/assets`,remove?'DELETE':'PUT',{prefix,ids:[id]});
+    if(!result.successIds.includes(id))throw new Error(result.failures[0]?.error||'Zuordnung fehlgeschlagen.');
+    if(remove)set.delete(target);else set.add(target);memberships.set(id,set);
+    notify(remove?`Von ${page.name} entfernt.`:`Zu ${page.name} hinzugefügt.`);
+  }catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}
+  finally{pending.delete(id);renderPages();refreshCards();if(before)restorePosition(before);persist();}
+}
 function dayLabel(raw){const day=String(raw||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return 'Unbekanntes Datum';const d=new Date(`${day}T12:00:00`);return Number.isNaN(+d)?day:new Intl.DateTimeFormat('de-AT',{dateStyle:'full'}).format(d);}
-function makeCard(asset){const node=el('article','photo');node.dataset.id=asset.id;const preview=el('button','photo-image');preview.type='button';preview.setAttribute('aria-label',`${asset.name} in Vorschau öffnen`);preview.onclick=()=>showPreview(asset);const img=el('img');img.src=`/api/thumbnail/${asset.id}`;img.loading='lazy';img.decoding='async';img.alt=asset.name;preview.append(img);const info=el('div','photo-info');const name=el('span','file-name',asset.name);name.title=asset.name;const chips=el('div','chips');const button=el('button','assign');button.type='button';button.onclick=()=>toggle(asset.id);info.append(name,chips,button);node.append(preview,info);cards.set(asset.id,{node,chips,button});refreshCard(asset.id);return node;}
+function makeCard(asset){const node=el('article','photo');node.dataset.id=asset.id;const preview=el('button','photo-image');preview.type='button';preview.setAttribute('aria-label',`${asset.name} in Vorschau öffnen`);preview.onclick=()=>showPreview(asset);preview.draggable=true;preview.addEventListener('dragstart',e=>startDrag(e,asset.id));preview.addEventListener('dragend',endDrag);const img=el('img');img.draggable=false;img.src=`/api/thumbnail/${asset.id}`;img.loading='lazy';img.decoding='async';img.alt=asset.name;preview.append(img);const info=el('div','photo-info');const name=el('span','file-name',asset.name);name.title=asset.name;const chips=el('div','chips');const button=el('button','assign');button.type='button';button.onclick=()=>toggle(asset.id);info.append(name,chips,button);node.append(preview,info);cards.set(asset.id,{node,chips,button,asset});refreshCard(asset.id);return node;}
 function appendSection(page,items){const section=el('section','timeline-page');section.dataset.page=String(page);let lastDay=null,grid;for(const a of items){if(cards.has(a.id))continue;const day=String(a.date||'').slice(0,10);if(day!==lastDay){lastDay=day;section.append(el('h3','day',dayLabel(a.date)));grid=el('div','photo-grid');section.append(grid);}grid.append(makeCard(a));}const following=[...photoPages.children].find(n=>Number(n.dataset.page)>page);photoPages.insertBefore(section,following||null);}
 function setLoadButtons(){const first=loaded.size?Math.min(...loaded.keys()):1;$('older').hidden=first<=1;$('older').disabled=loading||changing;$('more').hidden=nextPage===null;$('more').disabled=loading||changing;}
 async function loadPage(n,gen,{prepend=false,initial=false}={}){if(loading||loaded.has(n)||n<1)return;loading=true;setLoadButtons();const before=prepend?anchor():null;try{const q=query();q.set('page',String(n));const result=await request(`/api/timeline?${q}`);if(gen!==generation)return;if(!prepend)nextPage=result.nextPage;loaded.set(n,result);appendSection(n,result.items);if(prepend)restorePosition(before);$('empty').hidden=cards.size>0||nextPage!==null;return result;}catch(e){if(gen===generation){notify(e.message);if(initial)throw e;}}finally{if(gen===generation){loading=false;setLoadButtons();if(!changing)persist();}}}
 async function refreshMembership(gen){const result=await request(`/api/memberships?${query(true)}`);if(gen!==generation)return;const map=new Map();for(const row of result)for(const id of row.assetIds){if(!map.has(id))map.set(id,new Set());map.get(id).add(row.tagId);}memberships=map;ready=true;renderPages();refreshCards();}
-function setBusy(value){changing=value;for(const id of ['apply','refresh','create','generate','prefix','from','to'])$(id).disabled=value;renderPages();setLoadButtons();}
-async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});pages=await request(`/api/pages?${tagQuery}`);if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
+function setBusy(value){changing=value;if(value)endDrag();for(const id of ['apply','refresh','create','generate','prefix','from','to','zoom'])$(id).disabled=value;renderPages();setLoadButtons();}
+async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);zoomTo(resume?.zoom??zoom,false);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});pages=await request(`/api/pages?${tagQuery}`);if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
 function maybeMore(){if(!changing&&!loading&&nextPage!==null&&timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<650)loadPage(nextPage,generation);}
 function applyFilters(){if(changing||pending.size)return;try{const p=normalizePrefix($('prefix').value),f=$('from').value,t=$('to').value;if(f&&t&&f>t)throw new Error('Von-Datum darf nicht nach Bis-Datum liegen.');persist();if(p!==prefix){const stored=read(`immich-fotobuch:${config.scope}:${p}`);reset(p,stored?.from??f,stored?.to??t,{resume:stored});}else if(f!==from||t!==to)reset(p,f,t,{keep:true});else reset(p,f,t,{resume:read(key())});}catch(e){notify(e.message);}}
-$('apply').onclick=applyFilters;$('refresh').onclick=()=>{if(!changing&&!pending.size){persist();reset(prefix,from,to,{resume:read(key())});}};$('clear').onclick=()=>{if(pending.size)return;selected=null;renderPages();refreshCards();persist();};$('older').onclick=()=>{if(loaded.size)loadPage(Math.min(...loaded.keys())-1,generation,{prepend:true});};$('more').onclick=()=>{if(nextPage!==null)loadPage(nextPage,generation);};timeline.addEventListener('scroll',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(persist,150);maybeMore();},{passive:true});window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persist();});
+$('apply').onclick=applyFilters;$('refresh').onclick=()=>{if(!changing&&!pending.size){persist();reset(prefix,from,to,{resume:read(key())});}};$('clear').onclick=()=>selectPage(null);$('older').onclick=()=>{if(loaded.size)loadPage(Math.min(...loaded.keys())-1,generation,{prepend:true});};$('more').onclick=()=>{if(nextPage!==null)loadPage(nextPage,generation);};timeline.addEventListener('scroll',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(persist,150);maybeMore();},{passive:true});window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persist();});
 $('generate').onclick=()=>{const n=Number($('count').value);if(!Number.isInteger(n)||n<1||n>200)return notify('Anzahl 1–200 wählen.');$('names').value=Array.from({length:n},(_,i)=>`Seite ${String(i+1).padStart(Math.max(2,String(n).length),'0')}`).join('\n');};
 $('createForm').onsubmit=async e=>{e.preventDefault();if(changing||pending.size)return;const names=$('names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!names.length)return notify('Bitte Seitennamen angeben.');if($('prefix').value.trim().replace(/\/+$/,'')!==prefix)return notify('Bitte das geänderte Präfix zuerst anwenden.');persist();const resume=read(key());setBusy(true);try{await request('/api/pages','POST',{prefix,names});$('names').value='';$('createDetails').open=false;notify('Seitentags angelegt.');setBusy(false);await reset(prefix,from,to,{resume});}catch(e){notify(e.message);setBusy(false);}};
 $('closePreview').onclick=()=>$('preview').close();$('preview').addEventListener('close',()=>{$('previewImage').removeAttribute('src');});
