@@ -40,12 +40,15 @@ async function mock(t){
     }
     const match=req.url.match(/^\/api\/tags\/([^/]+)\/assets$/);
     if(match){const set=membership.get(match[1]);return send(b.ids.map(id=>{if(id===idInvalid)return {id,success:false,error:'no_permission'};if(req.method==='PUT')set.add(id);else set.delete(id);return {id,success:true};}));}
+    if(/^\/api\/assets\/[^/]+\/thumbnail\?size=(thumbnail|preview)$/.test(req.url)){
+      res.writeHead(200,{'Content-Type':'image/png'});return res.end(Buffer.from('fake image'));
+    }
     return send({},404);
   });
   const upstreamUrl=await listen(upstream);const server=createApp({IMMICH_URL:upstreamUrl,IMMICH_API_KEY:'secret',APP_USERNAME:'test',APP_PASSWORD:'pass'});const url=await listen(server);
   t.after(()=>{server.closeAllConnections();server.close();upstream.closeAllConnections();upstream.close();});
   async function req(path,method='GET',b,auth=true){const headers={...(auth?{Authorization:`Basic ${Buffer.from('test:pass').toString('base64')}`} : {}),...(b?{'Content-Type':'application/json','x-fotobuch-action':'1'}:{})};const r=await fetch(url+path,{method,headers,body:b?JSON.stringify(b):undefined});return {status:r.status,data:await r.json()};}
-  return {req,membership,calls,tags};
+  return {req,membership,calls,tags,url};
 }
 const idInvalid=id(999);
 const query=`prefix=${encodeURIComponent(prefix)}`;
@@ -98,4 +101,15 @@ test('Seite löschen: explizite Bestätigung, andere Tags und Fotos unberührt',
   assert(membership.get(P2).has(A));assert(membership.get(OUT).has(A));
   assert.equal(calls.filter(c=>c.method==='DELETE'&&c.url===`/api/tags/${P1}`).length,1);
   assert.equal((await req('/api/timeline')).data.items.length,2);
+});
+
+test('Timeline-Bildgrößen: beide Immich-Varianten werden weitergeleitet',async t=>{
+  const {url,calls}=await mock(t);
+  for(const size of ['thumbnail','preview']){
+    const r=await fetch(`${url}/api/thumbnail/${A}?size=${size}`,{headers:{Authorization:`Basic ${Buffer.from('test:pass').toString('base64')}`}});
+    assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');await r.arrayBuffer();
+    assert(calls.some(c=>c.url===`/api/assets/${A}/thumbnail?size=${size}`));
+  }
+  const module=await fetch(`${url}/assets/interaction.mjs`,{headers:{Authorization:`Basic ${Buffer.from('test:pass').toString('base64')}`}});
+  assert.equal(module.status,200);assert.match(await module.text(),/dropAssignment/);
 });

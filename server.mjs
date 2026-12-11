@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -95,7 +95,7 @@ export function createApp(env = process.env) {
     }
     return [...ids];
   }
-  const files = {'/':['index.html','text/html'], '/assets/app.js':['app.js','text/javascript'], '/assets/styles.css':['styles.css','text/css']};
+  const files = {'/':['index.html','text/html'], '/assets/app.js':['app.js','text/javascript'], '/assets/interaction.mjs':['interaction.mjs','text/javascript'], '/assets/styles.css':['styles.css','text/css']};
   return http.createServer(async (req,res)=>{
     try {
       const u=new URL(req.url,'http://localhost'); const method=req.method; const p=u.pathname;

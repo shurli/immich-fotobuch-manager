@@ -35,3 +35,11 @@
 #photoPages[data-cols="10"] .photo-grid{grid-template-columns:repeat(10,minmax(0,1fr))}
 #photoPages[data-cols="11"] .photo-grid{grid-template-columns:repeat(11,minmax(0,1fr))}
 #photoPages[data-cols="12"] .photo-grid{grid-template-columns:repeat(12,minmax(0,1fr))}
+
+/* Bidirectional page-label / photo drag & drop and open-page drop area. */
+.page-button[draggable=true]{cursor:grab}
+.page-button[draggable=true]:active{cursor:grabbing}
+.dragging-page-label .photo{outline:1px dashed var(--primary);outline-offset:-1px}
+.dragging-page-label .photo.drop-active{outline:3px solid var(--primary);outline-offset:-3px;background:var(--selected)}
+.dragging-photo .page-tray{outline:2px dashed var(--primary);outline-offset:-3px}
+.page-tray.drop-active{outline:3px solid var(--primary);outline-offset:-3px;background:var(--selected)}
