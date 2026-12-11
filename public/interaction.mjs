@@ -22,3 +22,30 @@ export function dropAssignment(drag, target, assigned) {
   if(!id||!tagId||assigned(id).has(tagId)===!remove)return null;
   return {id,tagId,remove};
 }
+
+// Separate from the timeline state: sorting never alters an Immich tag.
+export function pageOrderStorageKey(scope,prefix){
+  return 'immich-fotobuch-page-order:'+JSON.stringify([scope,prefix]);
+}
+
+// Keep known IDs in saved order; append new pages in the order received.
+export function reconcilePageOrder(pages,savedOrder){
+  const remaining=new Map(pages.map(page=>[page.id,page]));
+  const result=[];
+  if(Array.isArray(savedOrder)){
+    for(const id of savedOrder){
+      if(remaining.has(id)){result.push(remaining.get(id));remaining.delete(id);}
+    }
+  }
+  return result.concat([...remaining.values()]);
+}
+
+export function movePage(pages,sourceId,targetId,position){
+  if(sourceId===targetId||!['before','after'].includes(position))return pages;
+  const source=pages.find(page=>page.id===sourceId);
+  if(!source||!pages.some(page=>page.id===targetId))return pages;
+  const result=pages.filter(page=>page.id!==sourceId);
+  const target=result.findIndex(page=>page.id===targetId);
+  result.splice(target+(position==='after'?1:0),0,source);
+  return result.every((page,index)=>page.id===pages[index].id)?pages:result;
+}

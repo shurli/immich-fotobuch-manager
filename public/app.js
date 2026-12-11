@@ -1,4 +1,4 @@
-import {photoImageSize,dropAssignment} from './interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage} from './interaction.mjs';
 const $=id=>document.getElementById(id);
 const timeline=$('timeline'), photoPages=$('photoPages');
 let config, prefix, from='', to='', selected=null, pages=[], memberships=new Map(), ready=false;
@@ -20,6 +20,56 @@ function anchor(){const v=timeline.getBoundingClientRect();for(const section of 
 function persist(){if(!config||!initialized||changing)return;write(prefixKey(),prefix);const previous=read(key())||{};write(key(),{from,to,selected,zoom,anchor:anchor()||((previous.from===from&&previous.to===to)?previous.anchor:null)||null});}
 function restorePosition(a){if(!a)return;const card=cards.get(a.id)?.node;if(card){timeline.scrollTop+=card.getBoundingClientRect().top-timeline.getBoundingClientRect().top-(Number(a.offset)||0);}else notify('Letztes Foto nicht gefunden; Timeline am gespeicherten Abschnitt geöffnet.');}
 function assigned(id){return memberships.get(id)||new Set();}
+function pageOrderKey(){return pageOrderStorageKey(config.scope,prefix);}
+function setPages(incoming){
+  const saved=read(pageOrderKey());
+  pages=reconcilePageOrder(incoming,saved);
+  // Only maintain a custom order after it has actually been created.
+  if(Array.isArray(saved)){
+    const ids=pages.map(page=>page.id);
+    if(JSON.stringify(ids)!==JSON.stringify(saved))write(pageOrderKey(),ids);
+  }
+}
+function reorderPages(sourceId,targetId,position,focus=false){
+  if(changing||!ready||pending.size)return;
+  const reordered=movePage(pages,sourceId,targetId,position);
+  if(reordered===pages)return;
+  const before=anchor();
+  pages=reordered;write(pageOrderKey(),pages.map(page=>page.id));
+  renderPages();refreshCards();if(before)restorePosition(before);persist();
+  if(focus)document.getElementById('page-'+sourceId)?.focus({preventScroll:true});
+}
+function sortPosition(row,e){
+  const bounds=row.getBoundingClientRect();
+  return e.clientY<bounds.top+bounds.height/2?'before':'after';
+}
+function clearSortMarks(){
+  document.querySelectorAll('.sort-before,.sort-after').forEach(node=>node.classList.remove('sort-before','sort-after'));
+}
+function pageOrderTarget(row,pageId){
+  const accepts=()=>drag?.kind==='page'&&drag.gen===generation&&drag.pageId!==pageId&&ready&&!changing&&!pending.size;
+  row.addEventListener('dragover',e=>{
+    if(!accepts()){if(drag?.kind==='page')clearSortMarks();return;}
+    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect='move';
+    clearSortMarks();row.classList.add('sort-'+sortPosition(row,e));
+  });
+  row.addEventListener('dragleave',e=>{
+    if(!e.relatedTarget||!row.contains(e.relatedTarget))row.classList.remove('sort-before','sort-after');
+  });
+  row.addEventListener('drop',e=>{
+    if(!accepts())return;
+    e.preventDefault();e.stopPropagation();
+    const sourceId=drag.pageId,position=sortPosition(row,e);
+    endDrag();reorderPages(sourceId,pageId,position);
+  });
+}
+function sortWithKeyboard(e,page){
+  if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();
+  const index=pages.findIndex(p=>p.id===page.id),up=e.key==='ArrowUp';
+  const neighbor=pages[index+(up?-1:1)];
+  if(neighbor)reorderPages(page.id,neighbor.id,up?'before':'after',true);
+}
 function updateTimelineImage(img,id,size=timelineImageSize){
   if(img.dataset.size===size)return;
   img.dataset.size=size;img.src=`/api/thumbnail/${id}?size=${size}`;
@@ -41,6 +91,7 @@ function zoomTo(value,keepPosition=true){
 function endDrag(){
   drag=null;document.body.classList.remove('dragging-photo','dragging-page-photo','dragging-page-label');
   document.querySelectorAll('.drop-active').forEach(n=>n.classList.remove('drop-active'));
+  clearSortMarks();
   $('unassignDrop').hidden=true;
 }
 function startDrag(e,id,source=null){
@@ -55,7 +106,7 @@ function startDrag(e,id,source=null){
 function startPageDrag(e,page){
   if(changing||!ready||pending.size||!e.dataTransfer){e.preventDefault();return;}
   drag={kind:'page',pageId:page.id,gen:generation};
-  e.dataTransfer.effectAllowed='copy';
+  e.dataTransfer.effectAllowed='copyMove';
   e.dataTransfer.setData('application/x-immich-fotobuch-page',page.id);
   e.dataTransfer.setData('text/plain',page.name);
   document.body.classList.add('dragging-page-label');
@@ -69,7 +120,7 @@ function assignmentTarget(node,getTarget,effect){
 function dragTarget(node,accept,handle,effect){
   node.addEventListener('dragover',e=>{
     if(!drag||drag.gen!==generation||!accept(drag)||changing||!ready||pending.size)return;
-    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect=effect;node.classList.add('drop-active');
+    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect=effect;if(drag.kind==='page')clearSortMarks();node.classList.add('drop-active');
   });
   node.addEventListener('dragleave',e=>{if(!node.contains(e.relatedTarget))node.classList.remove('drop-active');});
   node.addEventListener('drop',e=>{
@@ -115,7 +166,7 @@ async function editPage(page,remove=false){
   }
   const before=anchor();persist();setBusy(true);refreshCards();
   try{
-    const result=await request(`/api/pages/${page.id}`,remove?'DELETE':'PATCH',payload);pages=result.pages;
+    const result=await request(`/api/pages/${page.id}`,remove?'DELETE':'PATCH',payload);setPages(result.pages);
     if(remove){for(const set of memberships.values())set.delete(page.id);if(selected===page.id)selected=null;}
     notify(remove?'Seite gelöscht. Fotos bleiben erhalten.':'Seite umbenannt.');
   }catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}
@@ -133,14 +184,15 @@ function renderPages(){
   const root=$('pages'),scroll=root.scrollTop;root.replaceChildren();
   if(!pages.length)root.append(el('p','muted','Keine Seiten unter diesem Präfix. Lege oben die gewünschten Seiten an.'));
   const counts=new Map();for(const set of memberships.values())for(const id of set)counts.set(id,(counts.get(id)||0)+1);
-  for(const page of pages){
+  for(const [index,page] of pages.entries()){
     const row=el('div','page-row');
     const b=el('button',`page-button${selected===page.id?' active':''}`);b.type='button';b.setAttribute('aria-pressed',String(selected===page.id));
-    b.append(el('span','',page.name),el('span','',ready?String(counts.get(page.id)||0):'…'));b.disabled=changing||pending.size>0;b.onclick=()=>selectPage(page.id);
-    row.title='Foto hier ablegen oder die Seite auf ein Foto ziehen';
+    b.id='page-'+page.id;const order=el('span','page-position',String(index+1)+'.');order.setAttribute('aria-hidden','true');const label=el('span','page-label');label.append(order,el('span','page-name',page.name));b.append(label,el('span','page-count',ready?String(counts.get(page.id)||0):'…'));b.disabled=changing||pending.size>0;b.onclick=()=>selectPage(page.id);b.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');b.setAttribute('aria-label',`Position ${index+1}: ${page.name}`);b.addEventListener('keydown',e=>sortWithKeyboard(e,page));
+    row.title='Seite ziehen: in der Liste neu anordnen oder auf ein Foto ablegen. Alt + Pfeiltasten zum Sortieren.';
     b.draggable=ready&&!changing&&!pending.size;
     b.addEventListener('dragstart',e=>startPageDrag(e,page));b.addEventListener('dragend',endDrag);
     assignmentTarget(row,()=>({kind:'page',pageId:page.id}),'copy');
+    pageOrderTarget(row,page.id);
     const rename=el('button','page-action','✎');rename.type='button';rename.title=`${page.name} umbenennen`;rename.setAttribute('aria-label',rename.title);rename.disabled=changing||pending.size>0;rename.onclick=()=>editPage(page);
     const remove=el('button','page-action danger','×');remove.type='button';remove.title=`${page.name} löschen`;remove.setAttribute('aria-label',remove.title);remove.disabled=changing||pending.size>0;remove.onclick=()=>editPage(page,true);
     row.append(b,rename,remove);root.append(row);
@@ -176,7 +228,7 @@ function setLoadButtons(){const first=loaded.size?Math.min(...loaded.keys()):1;$
 async function loadPage(n,gen,{prepend=false,initial=false}={}){if(loading||loaded.has(n)||n<1)return;loading=true;setLoadButtons();const before=prepend?anchor():null;try{const q=query();q.set('page',String(n));const result=await request(`/api/timeline?${q}`);if(gen!==generation)return;if(!prepend)nextPage=result.nextPage;loaded.set(n,result);appendSection(n,result.items);if(prepend)restorePosition(before);$('empty').hidden=cards.size>0||nextPage!==null;return result;}catch(e){if(gen===generation){notify(e.message);if(initial)throw e;}}finally{if(gen===generation){loading=false;setLoadButtons();if(!changing)persist();}}}
 async function refreshMembership(gen){const result=await request(`/api/memberships?${query(true)}`);if(gen!==generation)return;const map=new Map();for(const row of result)for(const id of row.assetIds){if(!map.has(id))map.set(id,new Set());map.get(id).add(row.tagId);}memberships=map;ready=true;renderPages();refreshCards();}
 function setBusy(value){changing=value;if(value)endDrag();for(const id of ['apply','refresh','create','generate','prefix','from','to','zoom'])$(id).disabled=value;renderPages();setLoadButtons();}
-async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);zoomTo(resume?.zoom??zoom,false);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});pages=await request(`/api/pages?${tagQuery}`);if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
+async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);zoomTo(resume?.zoom??zoom,false);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});setPages(await request(`/api/pages?${tagQuery}`));if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
 function maybeMore(){if(!changing&&!loading&&nextPage!==null&&timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<650)loadPage(nextPage,generation);}
 function applyFilters(){if(changing||pending.size)return;try{const p=normalizePrefix($('prefix').value),f=$('from').value,t=$('to').value;if(f&&t&&f>t)throw new Error('Von-Datum darf nicht nach Bis-Datum liegen.');persist();if(p!==prefix){const stored=read(`immich-fotobuch:${config.scope}:${p}`);reset(p,stored?.from??f,stored?.to??t,{resume:stored});}else if(f!==from||t!==to)reset(p,f,t,{keep:true});else reset(p,f,t,{resume:read(key())});}catch(e){notify(e.message);}}
 $('apply').onclick=applyFilters;$('refresh').onclick=()=>{if(!changing&&!pending.size){persist();reset(prefix,from,to,{resume:read(key())});}};$('clear').onclick=()=>selectPage(null);$('older').onclick=()=>{if(loaded.size)loadPage(Math.min(...loaded.keys())-1,generation,{prepend:true});};$('more').onclick=()=>{if(nextPage!==null)loadPage(nextPage,generation);};timeline.addEventListener('scroll',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(persist,150);maybeMore();},{passive:true});window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persist();});

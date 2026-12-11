@@ -43,3 +43,13 @@
 .dragging-page-label .photo.drop-active{outline:3px solid var(--primary);outline-offset:-3px;background:var(--selected)}
 .dragging-photo .page-tray{outline:2px dashed var(--primary);outline-offset:-3px}
 .page-tray.drop-active{outline:3px solid var(--primary);outline-offset:-3px;background:var(--selected)}
+
+/* Page order markers: move the label between rows without changing any tag. */
+.page-label{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1}
+.page-position{color:var(--muted);font-size:11px;font-weight:400;min-width:1.55em;flex-shrink:0;font-variant-numeric:tabular-nums}
+.page-button .page-label .page-name{color:var(--text);min-width:0;overflow-wrap:anywhere}
+.page-count{flex-shrink:0}
+.page-row{position:relative}
+.page-row.sort-before::before,.page-row.sort-after::after{content:'';position:absolute;left:0;right:0;height:3px;border-radius:3px;background:var(--primary);pointer-events:none;z-index:2}
+.page-row.sort-before::before{top:-4px}
+.page-row.sort-after::after{bottom:-4px}
