@@ -1,8 +1,7 @@
 services:
   immich-fotobuch-manager:
     container_name: immich-fotobuch-manager
-    build: .
-    image: immich-fotobuch-manager:local
+    image: ghcr.io/shurli/immich-fotobuch-manager:latest
     ports:
       - "${PORT:-3004}:${PORT:-3004}"
     networks:

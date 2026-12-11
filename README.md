@@ -32,7 +32,8 @@ Jede direkte Unterebene des gewählten Präfixes ist eine Seite. Andere Tags und
 ```sh
 cp .env.example .env
 # .env bearbeiten, insbesondere API-Key und Passwort
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Aufruf: `http://<docker-host>:3004` (Standardport). Bei Zugriff außerhalb eines vertrauenswürdigen lokalen Netzes unbedingt HTTPS über einen Reverse Proxy und Authentifizierung verwenden. Das Setzen beider `APP_USERNAME` und `APP_PASSWORD` aktiviert Basic Auth; ohne beide ist die Anwendung nicht passwortgeschützt. Für eine Veröffentlichung im Internet wird zusätzlich eine geeignete Absicherung empfohlen.
@@ -64,21 +65,20 @@ npm run check
 npm test
 ```
 
-Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt bei Push/Pull Request Syntaxprüfung, Tests und Docker-Build aus. Ein realer Immich-Server muss für die abschließende Integration geprüft werden. Der automatisierte Browser-Test konnte in der Erstellungsumgebung wegen einer Browser-Zugriffsbeschränkung nicht ausgeführt werden. Die App verwendet die Immich-Endpunkte `/search/metadata`, `/tags`, `/tags/{id}/assets` und `/assets/{id}/thumbnail`.
+Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt bei Push/Pull Request Syntaxprüfung, Tests und Docker-Build aus; auf `main` folgt bei Erfolg die Veröffentlichung in GHCR. Ein realer Immich-Server muss für die abschließende Integration geprüft werden. Der automatisierte Browser-Test konnte in der Erstellungsumgebung wegen einer Browser-Zugriffsbeschränkung nicht ausgeführt werden. Die App verwendet die Immich-Endpunkte `/search/metadata`, `/tags`, `/tags/{id}/assets` und `/assets/{id}/thumbnail`.
 
-## GitHub-Repository initialisieren
+## Docker-Image und Updates
 
-Nachdem das Archiv entpackt wurde, kann das neue private Repository mit der GitHub CLI erstellt werden (Authentifizierung und Berechtigung erforderlich):
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.1.0`), die Minor-Version (z. B. `0.1`) und der Commit-Tag `sha-…`.
 
 ```sh
-cd immich-fotobuch-manager
-git init -b main
-git add .
-git commit -m "Initial Immich Fotobuch Manager"
-gh repo create immich-fotobuch-manager --private --source=. --remote=origin --push
+docker compose pull
+docker compose up -d
 ```
 
-Für ein öffentliches Repository `--public` statt `--private` verwenden. Keine `.env` mit Schlüsseln committen.
+Falls das GHCR-Paket privat ist, muss der Docker-Host zuvor mit einem GitHub-Token mit `read:packages` über `docker login ghcr.io` angemeldet werden. Alternativ kann der Paketinhaber die Sichtbarkeit in GitHub auf öffentlich stellen. Keine `.env` mit Schlüsseln committen.
+
+Für einen lokalen Entwicklungsbuild: `docker build -t immich-fotobuch-manager:local .`.
 
 ## Bekannte Grenzen der ersten Version
 
