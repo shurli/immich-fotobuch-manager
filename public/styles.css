@@ -119,3 +119,9 @@
   .preview-nav{flex-basis:28px;height:42px}
   #previewImage{max-width:calc(94vw - 76px)}
 }
+
+/* Always-present quick creation, occupying the last cell of the page grid. */
+#pages .quick-page-form{display:flex;flex-direction:row;align-items:stretch;gap:3px;margin:0;min-width:0;min-height:0;height:100%}
+#pages .quick-page-form input{flex:1;min-width:0;width:100%;padding:2px 5px;font-size:12px;line-height:16px;border:1px dashed var(--line);border-radius:5px}
+#pages .quick-page-form input:focus{border-color:var(--primary);outline-offset:-1px}
+#pages .quick-page-form button{flex:0 0 23px;min-width:0;padding:0 3px;border-radius:5px;font-size:16px;line-height:18px;color:var(--primary)}

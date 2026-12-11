@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor} from './public/interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName} from './public/interaction.mjs';
 test('Zoom und Displayauflösung bestimmen die Immich-Bildgröße',()=>{
   assert.equal(photoImageSize(1200,12,1),'thumbnail');
   assert.equal(photoImageSize(1200,3,1),'preview');
@@ -83,4 +83,14 @@ test('Fotovorschau blättert in Timeline-Reihenfolge auch nach vorangestellten S
   assert.strictEqual(previewNeighbor(items,'d',1),null);
   assert.strictEqual(previewNeighbor(items,'a',-1),null);
   assert.strictEqual(previewNeighbor(items,'missing',1),null);
+});
+
+test('Schnellanlegen validiert Seitennamen und hängt neue Seiten hinten an',()=>{
+  assert.equal(quickPageName('  Anreise  '),'Anreise');
+  for(const invalid of ['','   ','A/B','A\nB','x'.repeat(101),null])assert.equal(quickPageName(invalid),null);
+  const old=[{id:'b',name:'Zug'},{id:'a',name:'Hotel'}];
+  const incoming=[{id:'c',name:'Anreise'},old[1],old[0]];
+  assert.deepEqual(reconcilePageOrder(incoming,old.map(p=>p.id)).map(p=>p.id),['b','a','c']);
+  const fit=fitPageGrid(old.length+1,700,1400);
+  assert(fit.rows*fit.cols>=old.length+1);
 });

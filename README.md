@@ -11,6 +11,10 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.3.1
+
+- Am Ende der Seitenliste befindet sich dauerhaft ein leeres Eingabefeld „Neue Seite …“. Namen eingeben und Enter oder + drücken: die Seite wird sofort als Tag unter dem aktiven Präfix angelegt und an die bestehende Reihenfolge angehängt. Die Timeline, der aktuelle Bildausschnitt und die ausgewählte Zielseite bleiben erhalten. Nach erfolgreicher Anlage wird das Feld geleert und erneut fokussiert; mehrere Seiten können so nacheinander angelegt werden. Das bisherige Formular für die Sammelanlage ist weiterhin über die linke Werkzeugleiste verfügbar.
+
 ## Neu in 0.3.0
 
 - Vollflächige Arbeitsansicht ohne durchgehende Titel- und Filterleisten. Das Zahnrad links öffnet/schließt die Grundeinstellungen, + öffnet die Seitenerstellung. Umbenennen und Löschen erfolgen für die ausgewählte Seite über die kompakten linken Werkzeuge. Die Anzeige der Einstellungen wird im Browser gespeichert.
@@ -93,7 +97,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Ein CI-Workflow führt b
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.0`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.1`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull

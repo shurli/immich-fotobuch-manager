@@ -1,6 +1,6 @@
 {
   "name": "immich-fotobuch-manager",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Fotobuch-Seiten mit Immich-Tags aus einer Foto-Timeline zusammenstellen",

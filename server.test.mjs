@@ -113,3 +113,20 @@ test('Timeline-Bildgrößen: beide Immich-Varianten werden weitergeleitet',async
   const module=await fetch(`${url}/assets/interaction.mjs`,{headers:{Authorization:`Basic ${Buffer.from('test:pass').toString('base64')}`}});
   assert.equal(module.status,200);assert.match(await module.text(),/dropAssignment/);
 });
+
+test('Gezielte Zuordnungsabfrage für schnell angelegte Seiten',async t=>{
+  const {req,calls}=await mock(t);
+  const created=await req('/api/pages','POST',{prefix,names:['Anreise']});
+  assert.equal(created.status,200);
+  const page=created.data.find(p=>p.name==='Anreise');
+  assert(page);
+  const before=calls.length;
+  const memberships=await req(`/api/memberships?${query}&tagId=${page.id}`);
+  assert.equal(memberships.status,200);
+  assert.deepEqual(memberships.data,[{tagId:page.id,assetIds:[]}]);
+  const searches=calls.slice(before).filter(c=>c.url==='/api/search/metadata');
+  assert.equal(searches.length,1);
+  assert.deepEqual(searches[0].body.tagIds,[page.id]);
+  assert.equal((await req(`/api/memberships?${query}&tagId=${OUT}`)).status,403);
+  assert.equal((await req(`/api/memberships?${query}&tagId=invalid`)).status,400);
+});

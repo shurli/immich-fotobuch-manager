@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -143,7 +143,12 @@ export function createApp(env = process.env) {
       }
       if (method==='GET' && p==='/api/memberships') {
         const pages=await tags(prefixOf(u.searchParams.get('prefix'))); const filter=bounds(u.searchParams);
-        const members=await mapLimit(pages,4,async t=>({tagId:t.id,assetIds:await tagMembers(t.id,filter)}));
+        const requested=u.searchParams.getAll('tagId');
+        const ids=new Set(requested.map(uuid));
+        if(ids.size>200)throw fail(400,'Maximal 200 Seiten pro gezielter Abfrage.');
+        if([...ids].some(id=>!pages.some(page=>page.id===id)))throw fail(403,'Nur Seitentags des gewählten Präfixes sind erlaubt.');
+        const targets=ids.size?pages.filter(page=>ids.has(page.id)):pages;
+        const members=await mapLimit(targets,4,async t=>({tagId:t.id,assetIds:await tagMembers(t.id,filter)}));
         return json(res,200,members);
       }
       const membership=p.match(/^\/api\/pages\/([^/]+)\/assets$/);

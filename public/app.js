@@ -1,4 +1,4 @@
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor} from './interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName} from './interaction.mjs';
 const $=id=>document.getElementById(id);
 const timeline=$('timeline'), photoPages=$('photoPages');
 let config, prefix, from='', to='', selected=null, pages=[], memberships=new Map(), ready=false;
@@ -21,6 +21,65 @@ function anchor(){const v=timeline.getBoundingClientRect();for(const section of 
 function persist(){if(!config||!initialized||changing)return;write(prefixKey(),prefix);const previous=read(key())||{};write(key(),{from,to,selected,zoom,trayHeight,anchor:anchor()||((previous.from===from&&previous.to===to)?previous.anchor:null)||null});}
 function restorePosition(a){if(!a)return;const card=cards.get(a.id)?.node;if(card){timeline.scrollTop+=card.getBoundingClientRect().top-timeline.getBoundingClientRect().top-(Number(a.offset)||0);}else notify('Letztes Foto nicht gefunden; Timeline am gespeicherten Abschnitt geöffnet.');}
 function assigned(id){return memberships.get(id)||new Set();}
+function updateQuickPageControls(){
+  const blocked=!config||!ready||changing||pending.size>0;
+  $('quickPageInput').disabled=blocked;
+  $('quickPageAdd').disabled=blocked||!$('quickPageInput').value.trim();
+}
+function focusQuickPage(){
+  const input=$('quickPageInput');
+  if(!input.disabled){
+    input.focus({preventScroll:true});
+    input.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+}
+async function createQuickPage(e){
+  e.preventDefault();
+  if(!ready||changing||pending.size)return;
+  const input=$('quickPageInput'),name=quickPageName(input.value);
+  if(!name){notify('Gültigen Seitennamen ohne / eingeben.');input.focus();return;}
+  if($('prefix').value.trim().replace(/\/+$/,'')!==prefix){notify('Bitte das geänderte Tag-Präfix zuerst anwenden.');return;}
+  const existing=pages.find(page=>page.name===name);
+  if(existing){notify('Diese Seite existiert bereits.');input.select();return;}
+  const before=anchor(),previousIds=pages.map(page=>page.id);
+  setBusy(true);refreshCards();
+  let created=false;
+  try{
+    const incoming=await request('/api/pages','POST',{prefix,names:[name]});
+    if(!Array.isArray(incoming)||!incoming.some(page=>page.name===name))throw new Error('Immich hat die neue Seite nicht bestätigt.');
+    // Preserve even a previously alphabetical order, then append newly seen tags.
+    pages=reconcilePageOrder(incoming,previousIds);
+    write(pageOrderKey(),pages.map(page=>page.id));
+    const valid=new Set(pages.map(page=>page.id));
+    for(const [id,set] of memberships){
+      for(const tagId of set)if(!valid.has(tagId))set.delete(tagId);
+      if(!set.size)memberships.delete(id);
+    }
+    if(!valid.has(selected))selected=null;
+    created=true;input.value='';
+    // Query only newly discovered tags; do not reload the timeline or all memberships.
+    const newIds=pages.filter(page=>!previousIds.includes(page.id)).map(page=>page.id);
+    if(newIds.length){
+      const params=query(true);
+      for(const id of newIds)params.append('tagId',id);
+      const result=await request(`/api/memberships?${params}`);
+      for(const row of result)for(const id of row.assetIds){
+        if(!memberships.has(id))memberships.set(id,new Set());
+        memberships.get(id).add(row.tagId);
+      }
+    }
+    status(`${pages.length} Seiten · bereit`);
+    notify(`Seite „${name}“ angelegt.`);
+  }catch(err){
+    if(created){ready=false;status('Seite angelegt · Zuordnungen bitte neu laden');notify('Seite angelegt, Zuordnungen konnten nicht vollständig geladen werden. Bitte neu laden.');}
+    else notify(`${err.message} – bitte bei unklarem Status neu laden.`);
+  }finally{
+    setBusy(false);refreshCards();if(before)restorePosition(before);persist();
+    requestAnimationFrame(focusQuickPage);
+  }
+}
+$('quickPageInput').addEventListener('input',updateQuickPageControls);
+$('quickPageForm').addEventListener('submit',createQuickPage);
 function settingsKey(){return 'immich-fotobuch-settings:'+config.scope;}
 function toggleSettings(open=!settingsOpen,save=true){
   settingsOpen=!!open;$('settingsPanel').hidden=!settingsOpen;
@@ -34,7 +93,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('preview').open&
 function layoutPages(){
   const root=$('pages'),main=$('mainLayout'),mobile=window.innerWidth<=720;
   if(!root.clientHeight||!main.clientWidth)return;
-  const fit=fitPageGrid(pages.length,root.clientHeight,main.clientWidth,mobile);
+  const fit=fitPageGrid(pages.length+1,root.clientHeight,main.clientWidth,mobile);
   main.style.setProperty('--sidebar-width',fit.sidebarWidth+'px');
   root.style.gridTemplateRows=`repeat(${fit.rows},${fit.rowHeight}px)`;
   root.style.gridTemplateColumns=`repeat(${fit.cols},minmax(0,1fr))`;
@@ -250,8 +309,10 @@ window.addEventListener('resize',scheduleLayout);
 window.addEventListener('dragend',endDrag);
 
 function renderPages(){
-  const root=$('pages'),scroll=root.scrollTop;root.replaceChildren();
-  if(!pages.length)root.append(el('p','muted pages-empty','Keine Seiten. Über + neue Seiten anlegen.'));
+  const root=$('pages'),scroll=root.scrollTop,quickForm=$('quickPageForm');
+  // Keep the form mounted: rerendering target counts must not interrupt typing.
+  for(const row of root.querySelectorAll('.page-row'))row.remove();
+  const rows=document.createDocumentFragment();
   $('sidebarCount').textContent=String(pages.length);
   const counts=new Map();for(const set of memberships.values())for(const id of set)counts.set(id,(counts.get(id)||0)+1);
   for(const [index,page] of pages.entries()){
@@ -263,9 +324,11 @@ function renderPages(){
     b.addEventListener('dragstart',e=>startPageDrag(e,page));b.addEventListener('dragend',endDrag);
     assignmentTarget(row,()=>({kind:'page',pageId:page.id}),'copy');
     pageOrderTarget(row,page.id);
-    row.append(b);root.append(row);
+    row.append(b);rows.append(row);
   }
+  root.insertBefore(rows,quickForm);
   root.scrollTop=scroll;
+  updateQuickPageControls();
   const page=pages.find(t=>t.id===selected);$('target').textContent=page?`Ziel: ${page.name}`:'Zielseite wählen';
   $('targetHint').textContent=page?'Foto nach oben ziehen oder Seitenlabel auf ein Foto ziehen.':'Foto auf eine Seite oder Seitenlabel auf ein Foto ziehen.';
   $('clear').disabled=!page||changing||pending.size>0;
@@ -358,7 +421,7 @@ function setLoadButtons(){const first=loaded.size?Math.min(...loaded.keys()):1;$
 async function loadPage(n,gen,{prepend=false,initial=false}={}){if(loading||loaded.has(n)||n<1)return;loading=true;setLoadButtons();const before=prepend?anchor():null;try{const q=query();q.set('page',String(n));const result=await request(`/api/timeline?${q}`);if(gen!==generation)return;if(!prepend)nextPage=result.nextPage;loaded.set(n,result);appendSection(n,result.items);if(prepend)restorePosition(before);$('empty').hidden=cards.size>0||nextPage!==null;return result;}catch(e){if(gen===generation){notify(e.message);if(initial)throw e;}}finally{if(gen===generation){loading=false;setLoadButtons();updatePreviewControls();if(!changing)persist();}}}
 async function refreshMembership(gen){const result=await request(`/api/memberships?${query(true)}`);if(gen!==generation)return;const map=new Map();for(const row of result)for(const id of row.assetIds){if(!map.has(id))map.set(id,new Set());map.get(id).add(row.tagId);}memberships=map;ready=true;renderPages();refreshCards();}
 function setBusy(value){changing=value;if(value)endDrag();for(const id of ['apply','refresh','create','generate','prefix','from','to','zoom','newPage'])$(id).disabled=value;renderPages();setLoadButtons();}
-async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);zoomTo(resume?.zoom??zoom,false);trayHeight=resume?.trayHeight??(keep?trayHeight:160);applyTrayHeight(false);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});setPages(await request(`/api/pages?${tagQuery}`));if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
+async function reset(p,f,t,{resume=null,keep=false}={}){if(changing||pending.size)return;if(!initialized){}else persist();const gen=++generation;loading=false;setBusy(true);if(prefix!==p)$('quickPageInput').value='';prefix=p;from=f;to=t;$('prefix').value=p;$('from').value=f;$('to').value=t;selected=resume?.selected||(keep?selected:null);zoomTo(resume?.zoom??zoom,false);trayHeight=resume?.trayHeight??(keep?trayHeight:160);applyTrayHeight(false);pages=[];memberships=new Map();ready=false;loaded=new Map();cards=new Map();nextPage=null;photoPages.replaceChildren();timeline.scrollTop=0;$('empty').hidden=true;renderPages();status('Seiten und Fotos laden …');const a=resume?.anchor;try{const tagQuery=new URLSearchParams({prefix});setPages(await request(`/api/pages?${tagQuery}`));if(!pages.some(t=>t.id===selected))selected=null;renderPages();const indexPromise=refreshMembership(gen).then(()=>null,e=>e);let n=Math.max(1,Math.min(100000,Number(a?.page)||1));try{let result=await loadPage(n,gen,{initial:true});if(n>1&&!result?.items.length){loaded.clear();cards.clear();photoPages.replaceChildren();n=1;result=await loadPage(n,gen,{initial:true});}if(a&&n>1&&!cards.has(a.id))await loadPage(n-1,gen,{prepend:true});if(a&&!cards.has(a.id)&&nextPage!==null)await loadPage(nextPage,gen);}catch(e){status(e.message);await indexPromise;throw e;}const indexError=await indexPromise;if(indexError)throw indexError;restorePosition(a);status(`${pages.length} Seiten · bereit`);}catch(e){status(e.message);notify(e.message);ready=false;}finally{if(gen===generation){initialized=true;setBusy(false);refreshCards();persist();if(!ready)status(`${$('status').textContent} · Neu laden zum Wiederholen`);maybeMore();}}}
 function maybeMore(){if(!changing&&!loading&&nextPage!==null&&timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<650)loadPage(nextPage,generation);}
 function applyFilters(){if(changing||pending.size)return;try{const p=normalizePrefix($('prefix').value),f=$('from').value,t=$('to').value;if(f&&t&&f>t)throw new Error('Von-Datum darf nicht nach Bis-Datum liegen.');persist();if(p!==prefix){const stored=read(`immich-fotobuch:${config.scope}:${p}`);reset(p,stored?.from??f,stored?.to??t,{resume:stored});}else if(f!==from||t!==to)reset(p,f,t,{keep:true});else reset(p,f,t,{resume:read(key())});}catch(e){notify(e.message);}}
 $('apply').onclick=()=>{applyFilters();};$('refresh').onclick=()=>{if(!changing&&!pending.size){persist();reset(prefix,from,to,{resume:read(key())});}};$('clear').onclick=()=>selectPage(null);$('older').onclick=()=>{if(loaded.size)loadPage(Math.min(...loaded.keys())-1,generation,{prepend:true});};$('more').onclick=()=>{if(nextPage!==null)loadPage(nextPage,generation);};timeline.addEventListener('scroll',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(persist,150);maybeMore();},{passive:true});window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persist();});

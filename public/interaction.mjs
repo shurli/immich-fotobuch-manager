@@ -40,6 +40,12 @@ export function reconcilePageOrder(pages,savedOrder){
   return result.concat([...remaining.values()]);
 }
 
+// Same constraints as the server's page-name validation.
+export function quickPageName(raw){
+  if(typeof raw!=='string')return null;
+  const name=raw.trim();
+  return name&&name.length<=100&&!name.includes('/')&&!/[\x00-\x1f]/.test(name)?name:null;
+}
 export function movePage(pages,sourceId,targetId,position){
   if(sourceId===targetId||!['before','after'].includes(position))return pages;
   const source=pages.find(page=>page.id===sourceId);
