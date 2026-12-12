@@ -17,7 +17,7 @@
       <span id="sidebarCount" class="sidebar-count" title="Anzahl der Fotobuch-Seiten">0</span>
     </div>
     <section id="settingsPanel" class="settings-panel" hidden aria-label="Grundeinstellungen">
-      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.3.4</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
+      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.3.5</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
       <section class="filters">
         <label>Tag-Präfix<input id="prefix" maxlength="150" placeholder="Fotobuch/2026"></label>
         <div class="date-fields"><label>Von<input id="from" type="date"></label><label>Bis<input id="to" type="date"></label></div>
@@ -47,12 +47,11 @@
       </div>
     </div>
     <section id="pageTray" class="page-tray" hidden aria-label="Fotos auf der ausgewählten Seite">
-      <div class="tray-heading"><strong id="trayTitle">Fotos auf der Seite</strong><span class="muted small">Fotos hier ablegen · zum Entfernen zurück in die Timeline ziehen.</span></div>
+      <div class="tray-heading"><strong id="trayTitle">Fotos auf der Seite</strong><span class="muted small">Fotos hier ablegen · auf andere Seite ziehen zum Verschieben · × entfernt Zuordnung.</span></div>
       <div id="trayPhotos" class="tray-photos" tabindex="0" aria-label="Fotos auf der Zielseite – horizontal scrollen"></div>
       <input id="trayScroll" class="tray-scroll" type="range" min="0" max="0" value="0" step="1" disabled aria-label="Zielseite horizontal scrollen" aria-controls="trayPhotos" title="Horizontal durch die Fotos scrollen">
       <div id="trayHandle" class="tray-handle" role="separator" aria-label="Höhe der Zielseite ändern" aria-orientation="horizontal" aria-controls="pageTray" aria-valuemin="86" aria-valuemax="700" aria-valuenow="160" tabindex="0" title="Ziehen oder Pfeiltasten zum Ändern der Höhe"><span></span></div>
     </section>
-    <div id="unassignDrop" class="unassign-drop" hidden>↶ Hier ablegen, um die Zuordnung zur Quellseite zu entfernen</div>
     <div id="timelineArea">
     <div id="older" class="timeline-loading" role="status" hidden>↑ Frühere Fotos werden geladen …</div>
     <div id="timeline" tabindex="0" aria-label="Foto-Timeline"><div id="photoPages"></div><button id="more" class="load" hidden>Weitere Fotos laden ↓</button><div id="sentinel" aria-hidden="true"></div><p id="empty" class="empty" hidden>Keine Fotos im Zeitraum gefunden.</p></div>

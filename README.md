@@ -11,6 +11,13 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.3.5
+
+- Fotos aus der geöffneten Zielseitenleiste werden beim Ziehen auf eine andere Seite links verschoben: zuerst wird der Zieltag bestätigt, anschließend nur der Quelltag entfernt. Ist die Zielzuordnung schon vorhanden, wird trotzdem die Quelle entfernt. Weitere Tags bleiben erhalten. Bei einem Fehler wird der bestätigte Zwischenstand angezeigt; ein unklarer Zustand lässt sich mit Neu laden abgleichen.
+- Das Zurückziehen in die Timeline ist kein Löschvorgang mehr. Entfernen erfolgt ausschließlich über explizite Schaltflächen, einschließlich des bisherigen X in der Zielseitenleiste.
+- Jede Seitenzuordnung unter einem Timeline- oder Detailfoto besitzt ein eigenes X. Ein Klick entfernt nur diesen Tag, nicht das Foto, die Seite oder weitere Zuordnungen. Die Detailansicht bleibt geöffnet. Eine aus der Zielseitenleiste gestartete Detailansicht behält ihre ursprüngliche Blätterfolge auch beim Entfernen/Verschieben von Fotos.
+- Ziehen aus Timeline oder Detailansicht fügt weiterhin eine Zuordnung hinzu; bei Mehrfachverwendung erscheint die bisherige Bestätigung.
+
 ## Neu in 0.3.4
 
 - Die Timeline lädt ältere und neuere Fotos automatisch in beide Scrollrichtungen nach. Der obere Ladebutton entfällt. Beim Voranstellen älterer Suchseiten wird der sichtbare Bildausschnitt unmittelbar vor dem Einfügen erfasst und wiederhergestellt, sodass die Timeline auch bei langsameren Netzwerkanfragen nicht springt. Ein kurzer Ladehinweis überlagert die Timeline, ohne ihre Höhe zu verändern.
@@ -46,13 +53,13 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 
 - Die Timeline lädt abhängig von Spaltenanzahl, tatsächlicher Kachelbreite und Display-Pixeldichte das kleine Immich-Thumbnail oder die höher aufgelöste Preview. Beim Zoomen oder Ändern der Fensterbreite wird die Bildquelle automatisch angepasst. Die Fotoleiste verwendet weiterhin kleine Thumbnails, die Bildvorschau die größere Preview. Originaldateien werden nicht geladen.
 - Fotos lassen sich auf die Seitenliste links oder direkt auf die oben geöffnete Fotoseite ziehen. Zusätzlich kann man jedes Seitenlabel links auf eine Fotokachel ziehen. Alle drei Wege ergänzen eine Zuordnung (kein Toggle); eine bereits vorhandene Zuordnung bleibt unverändert. Mehrfachverwendung wird wie bisher bestätigt.
-- Das Zurückziehen aus der oberen Fotoleiste in die Timeline entfernt weiterhin nur die Zuordnung zur Quellseite.
+- Historisches Verhalten in 0.2.1: Zurückziehen aus der Fotoleiste entfernte die Quellzuordnung. Seit 0.3.5 ist diese Löschgeste deaktiviert; Ziehen auf eine andere Seite verschiebt die Zuordnung.
 
 ## Neu in 0.2.0
 
 - Zoomregler: 1–12 Fotos pro Zeile, pro Fotobuch gespeichert; die sichtbare Position bleibt beim Zoomen erhalten.
 - Seiten direkt umbenennen und nach Bestätigung löschen. Umbenennen behält die Tag-ID; Löschen entfernt ausschließlich den Seitentag mit sämtlichen Zuordnungen (auch außerhalb der Datumsgrenzen). Untertags werden vor versehentlichen Änderungen geschützt. Für diese Funktionen benötigt der Immich-API-Key zusätzlich `TagUpdate` und `TagDelete`; die installierte Immich-Version muss das native Umbenennen von Tags unterstützen.
-- Fotos per Drag & Drop aus der Timeline auf eine beliebige Seite ziehen. Die ausgewählte Seite zeigt ihre Fotos im gefilterten Zeitraum in einer horizontalen Fotoleiste. Von dort ein Foto zurück in die Timeline oder die eingeblendete Ablagefläche ziehen, um genau diese Zuordnung zu entfernen. Auf eine andere Seite ziehen fügt eine weitere Zuordnung hinzu (mit Warnung bei Mehrfachverwendung). Die bisherigen Schaltflächen bleiben als Touch-/Tastaturalternative erhalten.
+- Fotos per Drag & Drop aus der Timeline auf eine beliebige Seite ziehen. Die ausgewählte Seite zeigt ihre Fotos im gefilterten Zeitraum in einer horizontalen Fotoleiste. Das ursprüngliche Zurückziehen zum Entfernen und Kopieren auf andere Seiten wurde in 0.3.5 durch explizite X-Schaltflächen und Verschieben auf andere Seiten ersetzt. Die bisherigen Schaltflächen bleiben als Touch-/Tastaturalternative erhalten.
 
 ## Seiten und Präfixe
 
@@ -112,7 +119,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Seit 0.3.3 prüft CI zus
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.4`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.5`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull

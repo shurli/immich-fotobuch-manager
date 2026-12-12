@@ -24,9 +24,15 @@ const upstream=http.createServer(async(req,res)=>{
     return send({assets:{items,nextPage:start+body.size<matching.length?body.page+1:null}});
   }
   const assignment=url.pathname.match(/^\/api\/tags\/([^/]+)\/assets$/);
-  if(assignment&&req.method==='PUT'){
-    const set=members.get(assignment[1]);for(const id of body.ids)set.add(id);
-    return send(body.ids.map(id=>({id,success:true})));
+  if(assignment&&['PUT','DELETE'].includes(req.method)){
+    const set=members.get(assignment[1]);
+    return send(body.ids.map(id=>{
+      if(req.method==='PUT'){
+        if(set.has(id))return {id,success:false,error:'duplicate'};
+        set.add(id);
+      }else if(!set.delete(id))return {id,success:false,error:'not_found'};
+      return {id,success:true};
+    }));
   }
   if(/^\/api\/assets\/[^/]+\/thumbnail$/.test(url.pathname)){res.writeHead(200,{'Content-Type':'image/png'});return res.end(png);}
   return send({},404);
@@ -76,9 +82,40 @@ try{
   assert(members.get(P2).has(B));
   assert(!members.get(P2).has(A));
   assert(await page.locator('#preview').evaluate(dialog=>dialog.open));
+
+  // Moving from the open tray to the sidebar works even with the detail open.
+  const tile=id=>page.locator('#trayPhotos .tray-image').filter({has:page.locator(`img[data-asset-id="${id}"]`)});
+  await tile(A).dragTo(page.locator('#page-'+P2));
+  await page.waitForFunction(id=>!document.querySelector(`#trayPhotos img[data-asset-id="${id}"]`),A);
+  await page.waitForFunction(()=>!document.getElementById('quickPageInput').disabled);
+  assert(members.get(P2).has(A));assert(!members.get(P1).has(A));
+  assert.equal(await page.locator('#previewName').innerText(),'Querformat.jpg');
+  // The target already has B: this must still remove the source assignment.
+  await tile(B).dragTo(page.locator('#page-'+P2));
+  await page.waitForFunction(id=>!document.querySelector(`#trayPhotos img[data-asset-id="${id}"]`),B);
+  await page.waitForFunction(()=>!document.getElementById('quickPageInput').disabled);
+  assert(members.get(P2).has(B));assert(!members.get(P1).has(B));
+
+  // Explicit X in the detail view only removes the corresponding page tag.
+  await page.locator(`#previewTags .chip-remove[data-tag-id="${P2}"]`).click();
+  await page.waitForFunction(id=>!document.querySelector(`#previewTags .chip-remove[data-tag-id="${id}"]`),P2);
+  assert(!members.get(P2).has(B));
+  assert.equal(await page.locator('#previewName').innerText(),'Querformat.jpg');
+  assert(await page.locator('#preview').evaluate(dialog=>dialog.open));
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(()=>document.getElementById('previewName').textContent==='Hochformat.jpg');
   await page.keyboard.press('Escape');
   await page.locator('#preview').waitFor({state:'hidden'});
   assert.equal(await page.locator('#timeline').evaluate(node=>node.inert),false);
+
+  // Dragging a tray photo back to the timeline no longer removes it.
+  await page.locator('#page-'+P2).click();
+  await tile(A).dragTo(page.locator(`.photo[data-id="${B}"] .photo-image`));
+  assert(members.get(P2).has(A));
+  await page.locator(`.photo[data-id="${A}"] .chip-remove[data-tag-id="${P2}"]`).click();
+  await page.waitForFunction(({id,tag})=>!document.querySelector(`.photo[data-id="${id}"] .chip-remove[data-tag-id="${tag}"]`),{id:A,tag:P2});
+  assert(!members.get(P2).has(A));
+  assert.equal(await page.locator('.photo').count(),2);
   assert.deepEqual(errors,[]);
   // Resume in the middle of search page 3, then scroll both ways. A prepend
   // must leave the former first visible image at the same viewport offset.
@@ -114,7 +151,7 @@ try{
   await resume.locator('.timeline-page[data-page="4"]').waitFor({state:'attached'});
   assert.deepEqual(await resume.locator('.timeline-page').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.page))),[1,2,3,4]);
   assert.deepEqual(errors,[]);
-  console.log('Browser smoke test passed: complete images, detail-to-sidebar and detail-to-tray assignments, keyboard navigation, bidirectional timeline and stable prepend anchor.');
+  console.log('Browser smoke test passed: complete images, detail-to-sidebar and detail-to-tray assignments, tray moves, explicit chip removal, keyboard navigation, bidirectional timeline and stable prepend anchor.');
 }finally{
   await browser?.close();
   app.closeAllConnections();app.close();upstream.closeAllConnections();upstream.close();

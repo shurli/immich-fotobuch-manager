@@ -1,4 +1,4 @@
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth,timelineLoadCandidate} from './interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth,timelineLoadCandidate,movePageMembership} from './interaction.mjs';
 const $=id=>document.getElementById(id);
 const timeline=$('timeline'), photoPages=$('photoPages');
 let config, prefix, from='', to='', selected=null, pages=[], memberships=new Map(), ready=false;
@@ -256,19 +256,17 @@ function zoomTo(value,keepPosition=true){
   if(keepPosition){schedulePhotoQuality();persist();maybeMore();}else syncPhotoQuality();
 }
 function endDrag(){
-  drag=null;document.body.classList.remove('dragging-photo','dragging-page-photo','dragging-page-label');
+  drag=null;document.body.classList.remove('dragging-photo','dragging-page-label');
   document.querySelectorAll('.drop-active').forEach(n=>n.classList.remove('drop-active'));
   clearSortMarks();
-  $('unassignDrop').hidden=true;
 }
 function startDrag(e,id,source=null){
   if(changing||!ready||pending.size||!e.dataTransfer||(source&&!assigned(id).has(source))){e.preventDefault();return;}
   drag={kind:'photo',id,source,gen:generation};
-  e.dataTransfer.effectAllowed='copyMove';
+  e.dataTransfer.effectAllowed=source?'move':'copy';
   e.dataTransfer.setData('application/x-immich-fotobuch-photo',JSON.stringify({id,source}));
   e.dataTransfer.setData('text/plain',id);
   document.body.classList.add('dragging-photo');
-  if(source){document.body.classList.add('dragging-page-photo');$('unassignDrop').hidden=false;}
 }
 function startPageDrag(e,page){
   if(changing||!ready||pending.size||!e.dataTransfer){e.preventDefault();return;}
@@ -281,13 +279,13 @@ function startPageDrag(e,page){
 function assignmentTarget(node,getTarget,effect){
   dragTarget(node,d=>!!dropAssignment(d,getTarget(),assigned),d=>{
     const action=dropAssignment(d,getTarget(),assigned);
-    if(action)changeAssignment(action.id,action.tagId,action.remove);
-  },effect);
+    if(action)changeAssignment(action.id,action.tagId,action.remove,action.sourceTagId);
+  },d=>d.kind==='photo'&&d.source?'move':effect);
 }
 function dragTarget(node,accept,handle,effect){
   node.addEventListener('dragover',e=>{
     if(!drag||drag.gen!==generation||!accept(drag)||changing||!ready||pending.size)return;
-    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect=effect;if(drag.kind==='page')clearSortMarks();node.classList.add('drop-active');
+    e.preventDefault();e.stopPropagation();if(e.dataTransfer)e.dataTransfer.dropEffect=typeof effect==='function'?effect(drag):effect;if(drag.kind==='page')clearSortMarks();node.classList.add('drop-active');
   });
   node.addEventListener('dragleave',e=>{if(!node.contains(e.relatedTarget))node.classList.remove('drop-active');});
   node.addEventListener('drop',e=>{
@@ -312,7 +310,7 @@ function renderTray(){
   for(const id of ids){
     const asset=cards.get(id)?.asset||{id,name:'Foto '+id.slice(0,8)};
     const tile=el('div','tray-tile');
-    const b=el('button','tray-image');b.type='button';b.title=asset.name+' · Vorschau / zurück in die Timeline ziehen';b.setAttribute('aria-label',asset.name+' in Vorschau öffnen');
+    const b=el('button','tray-image');b.type='button';b.title=asset.name+' · Vorschau / auf eine andere Seite ziehen (verschieben)';b.setAttribute('aria-label',asset.name+' in Vorschau öffnen');
     b.draggable=!changing&&!pending.size;b.addEventListener('dragstart',e=>startDrag(e,id,target.id));b.addEventListener('dragend',endDrag);
     b.onclick=()=>showPreview(asset,'tray');const img=el('img');img.dataset.assetId=id;img.alt=asset.name;img.loading='lazy';img.draggable=false;updateTimelineImage(img,id,photoImageSize(trayPhotoWidth(root.clientHeight),1,window.devicePixelRatio||1,0));b.append(img);
     const remove=el('button','tray-remove','×');remove.type='button';remove.title=`Von ${target.name} entfernen`;remove.setAttribute('aria-label',remove.title);remove.disabled=changing||pending.size>0;
@@ -341,8 +339,6 @@ async function editPage(page,remove=false){
   }catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}
   finally{setBusy(false);refreshCards();if(before)restorePosition(before);persist();}
 }
-assignmentTarget(timeline,()=>({kind:'timeline'}),'move');
-assignmentTarget($('unassignDrop'),()=>({kind:'timeline'}),'move');
 assignmentTarget($('pageTray'),()=>({kind:'page',pageId:selected}),'copy');
 $('zoom').addEventListener('input',()=>zoomTo($('zoom').value));
 if(typeof ResizeObserver==='function'){
@@ -364,7 +360,7 @@ function renderPages(){
     const row=el('div','page-row');
     const b=el('button',`page-button${selected===page.id?' active':''}`);b.type='button';b.setAttribute('aria-pressed',String(selected===page.id));
     b.id='page-'+page.id;const order=el('span','page-position',String(index+1)+'.');order.setAttribute('aria-hidden','true');const label=el('span','page-label');label.append(order,el('span','page-name',page.name));b.append(label,el('span','page-count',ready?String(counts.get(page.id)||0):'…'));b.disabled=changing||pending.size>0;b.onclick=()=>selectPage(page.id);b.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');b.setAttribute('aria-label',`Position ${index+1}: ${page.name}`);b.addEventListener('keydown',e=>sortWithKeyboard(e,page));
-    row.title=page.name+' · Ziehen: sortieren oder Foto zuordnen. Alt + Pfeiltasten zum Sortieren.';
+    row.title=page.name+' · Foto aus Timeline/Detail hinzufügen; aus Zielseitenleiste hierher verschieben. Seite ziehen zum Sortieren.';
     b.draggable=ready&&!changing&&!pending.size;
     b.addEventListener('dragstart',e=>startPageDrag(e,page));b.addEventListener('dragend',endDrag);
     assignmentTarget(row,()=>({kind:'page',pageId:page.id}),'copy');
@@ -382,14 +378,22 @@ function renderPages(){
   $('deleteSelected').title=page?page.name+' löschen':'Ausgewählte Seite löschen';
   layoutPages();renderTray();scheduleLayout();updatePreviewControls();
 }
-function refreshCard(id){const entry=cards.get(id);if(!entry)return;const {node,chips,button}=entry;const set=assigned(id);const target=pages.find(p=>p.id===selected);const onTarget=!!target&&set.has(target.id);const otherPages=pages.filter(p=>set.has(p.id)&&p.id!==selected);node.classList.toggle('assigned',onTarget);node.classList.toggle('other',otherPages.length>0);chips.replaceChildren();if(!ready){chips.append(el('span','muted small','Zuordnung wird geprüft …'));}else if(!set.size){chips.append(el('span','muted small','Noch nicht verwendet'));}else{for(const t of pages.filter(p=>set.has(p.id)))chips.append(el('span','chip',t.name));if(otherPages.length)chips.append(el('span','warning',selected?'Auch auf anderer Seite':'Bereits verwendet'));}button.textContent=pending.has(id)?'Speichern …':!target?'Zielseite wählen':onTarget?'✓ Entfernen':otherPages.length?'⚠ Zusätzlich hinzufügen':'+ Hinzufügen';button.className=`assign${onTarget?' selected':otherPages.length?' reuse':''}`;button.disabled=!ready||!target||changing||pending.size>0;button.title=target?`${onTarget?'Entfernen von':'Hinzufügen zu'} ${target.name}`:'Links Zielseite auswählen';}
+function assignmentChip(id,page){
+  const chip=el('span','chip assignment-chip');
+  chip.append(el('span','chip-label',page.name));
+  const remove=el('button','chip-remove','×');remove.type='button';
+  remove.title=`Zuordnung zu „${page.name}“ entfernen`;
+  remove.setAttribute('aria-label',remove.title);remove.dataset.tagId=page.id;
+  remove.disabled=!ready||changing||pending.size>0;
+  remove.addEventListener('click',e=>{e.stopPropagation();changeAssignment(id,page.id,true);});
+  chip.append(remove);return chip;
+}
+function refreshCard(id){const entry=cards.get(id);if(!entry)return;const {node,chips,button}=entry;const set=assigned(id);const target=pages.find(p=>p.id===selected);const onTarget=!!target&&set.has(target.id);const otherPages=pages.filter(p=>set.has(p.id)&&p.id!==selected);node.classList.toggle('assigned',onTarget);node.classList.toggle('other',otherPages.length>0);chips.replaceChildren();if(!ready){chips.append(el('span','muted small','Zuordnung wird geprüft …'));}else if(!set.size){chips.append(el('span','muted small','Noch nicht verwendet'));}else{for(const t of pages.filter(p=>set.has(p.id)))chips.append(assignmentChip(id,t));if(otherPages.length)chips.append(el('span','warning',selected?'Auch auf anderer Seite':'Bereits verwendet'));}button.textContent=pending.has(id)?'Speichern …':!target?'Zielseite wählen':onTarget?'✓ Entfernen':otherPages.length?'⚠ Zusätzlich hinzufügen':'+ Hinzufügen';button.className=`assign${onTarget?' selected':otherPages.length?' reuse':''}`;button.disabled=!ready||!target||changing||pending.size>0;button.title=target?`${onTarget?'Entfernen von':'Hinzufügen zu'} ${target.name}`:'Links Zielseite auswählen';}
 function refreshCards(){for(const id of cards.keys())refreshCard(id);}
 function previewItems(state=previewState){
   if(!state)return [];
   if(state.source==='timeline')return orderedTimelineAssets(loaded);
-  const result=[];
-  for(const [id,set] of memberships)if(set.has(state.pageId))result.push(cards.get(id)?.asset||{id,name:'Foto '+id.slice(0,8)});
-  return result;
+  return state.trayItems||[];
 }
 function previewPageNumber(direction){
   if(!loaded.size)return null;
@@ -405,7 +409,7 @@ function refreshPreviewAssignments(){
   else{
     const used=pages.filter(page=>set.has(page.id));
     if(!used.length)root.append(el('span','muted small','Noch nicht verwendet'));
-    else for(const page of used)root.append(el('span','chip',page.name));
+    else for(const page of used)root.append(assignmentChip(previewState.id,page));
   }
   $('previewImage').draggable=ready&&!changing&&!pending.size&&!previewBusy;
 }
@@ -456,7 +460,10 @@ function displayPreview(asset){
   updatePreviewControls();
 }
 function showPreview(asset,source='timeline'){
-  previewState={id:asset.id,source,pageId:source==='tray'?selected:null};
+  const trayItems=source==='tray'?[...memberships].filter(([,set])=>set.has(selected)).map(([id])=>cards.get(id)?.asset||{id,name:'Foto '+id.slice(0,8)}):null;
+  // A tray preview retains its browsing sequence even if the current photo
+  // is moved or its last assignment removed while the preview is open.
+  previewState={id:asset.id,source,pageId:source==='tray'?selected:null,trayItems};
   previewBusy=false;displayPreview(asset);
 }
 async function navigatePreview(direction){
@@ -512,18 +519,33 @@ assignmentTarget($('previewImage'),()=>({kind:'photo',id:previewState?.id}),'cop
 
 
 function toggle(id){if(selected)changeAssignment(id,selected,assigned(id).has(selected));}
-async function changeAssignment(id,target,remove){
+async function changeAssignment(id,target,remove,sourceTagId=null){
   if(!ready||changing||pending.size||!target)return;
   const page=pages.find(p=>p.id===target);if(!page)return;
-  const set=assigned(id);if(set.has(target)===!remove)return;
+  const set=assigned(id);
+  const source=sourceTagId?pages.find(p=>p.id===sourceTagId):null;
+  if(sourceTagId){
+    if(!source||sourceTagId===target||!set.has(sourceTagId)||remove)return;
+  }else if(set.has(target)===!remove)return;
   const other=pages.filter(p=>set.has(p.id)&&p.id!==target);
-  if(!remove&&other.length&&!confirm(`Dieses Foto ist bereits auf ${other.map(p=>p.name).join(', ')}. Zusätzlich auf ${page.name} verwenden?`))return;
+  if(!source&&!remove&&other.length&&!confirm(`Dieses Foto ist bereits auf ${other.map(p=>p.name).join(', ')}. Zusätzlich auf ${page.name} verwenden?`))return;
   const before=anchor();pending.add(id);renderPages();refreshCards();persist();
-  try{
-    const result=await request(`/api/pages/${target}/assets`,remove?'DELETE':'PUT',{prefix,ids:[id]});
+  const write=async(tagId,removeTag)=>{
+    const result=await request(`/api/pages/${tagId}/assets`,removeTag?'DELETE':'PUT',{prefix,ids:[id]});
     if(!result.successIds.includes(id))throw new Error(result.failures[0]?.error||'Zuordnung fehlgeschlagen.');
-    if(remove)set.delete(target);else set.add(target);memberships.set(id,set);
-    notify(remove?`Von ${page.name} entfernt.`:`Zu ${page.name} hinzugefügt.`);
+  };
+  try{
+    if(source){
+      const result=await movePageMembership(set,source.id,target,write);
+      if(result.status==='moved')notify(`Von ${source.name} nach ${page.name} verschoben.`);
+      else if(result.status==='target-failed')notify(`Zielseite nicht bestätigt; Quellseite wurde nicht entfernt. ${result.error.message} – bitte neu laden.`);
+      else if(result.status==='source-failed')notify(`Auf ${page.name} gespeichert; Entfernen von ${source.name} nicht bestätigt. Bitte neu laden.`);
+    }else{
+      await write(target,remove);
+      if(remove)set.delete(target);else set.add(target);
+      notify(remove?`Von ${page.name} entfernt.`:`Zu ${page.name} hinzugefügt.`);
+    }
+    memberships.set(id,set);
   }catch(e){notify(`${e.message} – bei unklarem Status bitte neu laden.`);}
   finally{pending.delete(id);renderPages();refreshCards();if(before)restorePosition(before);persist();}
 }

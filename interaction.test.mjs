@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth,timelineLoadCandidate} from './public/interaction.mjs';
+import {photoImageSize,dropAssignment,pageOrderStorageKey,reconcilePageOrder,movePage,fitPageGrid,clampTrayHeight,orderedTimelineAssets,previewNeighbor,quickPageName,trayWheelDelta,trayPhotoWidth,timelineLoadCandidate,movePageMembership} from './public/interaction.mjs';
 test('Zoom und Displayauflösung bestimmen die Immich-Bildgröße',()=>{
   assert.equal(photoImageSize(1200,12,1),'thumbnail');
   assert.equal(photoImageSize(1200,3,1),'preview');
@@ -20,13 +20,39 @@ test('Foto auf Seitenliste oder geöffnete Seite und Seitenlabel auf Foto',()=>{
   assert.equal(dropAssignment({kind:'photo',id:'already'},page,membership),null);
   assert.equal(dropAssignment(page,{kind:'timeline'},membership),null);
 });
-test('Zurück in die Timeline entfernt nur den Quelltag; andere Seite fügt hinzu',()=>{
+test('Zielseitenfoto wird auf andere Seite verschoben; Timeline und Quellseite sind keine Löschziele',()=>{
   const membership=()=>new Set(['p1','p2']);
   const drag={kind:'photo',id:'a',source:'p1'};
-  assert.deepEqual(dropAssignment(drag,{kind:'timeline'},membership),{id:'a',tagId:'p1',remove:true});
-  assert.deepEqual(dropAssignment(drag,{kind:'page',pageId:'p3'},membership),{id:'a',tagId:'p3',remove:false});
+  assert.equal(dropAssignment(drag,{kind:'timeline'},membership),null);
+  assert.deepEqual(dropAssignment(drag,{kind:'page',pageId:'p3'},membership),{id:'a',tagId:'p3',remove:false,sourceTagId:'p1'});
+  assert.deepEqual(dropAssignment(drag,{kind:'page',pageId:'p2'},membership),{id:'a',tagId:'p2',remove:false,sourceTagId:'p1'});
   assert.equal(dropAssignment(drag,{kind:'page',pageId:'p1'},membership),null);
+  assert.equal(dropAssignment({...drag,source:'unknown'},{kind:'page',pageId:'p3'},membership),null);
   assert.equal(dropAssignment({kind:'photo',id:'a'},{kind:'timeline'},membership),null);
+});
+
+test('Verschieben bestätigt zuerst das Ziel, entfernt nur die Quelle und erhält weitere Tags',async()=>{
+  for(const preexisting of [false,true]){
+    const set=new Set(['p1','p3',...(preexisting?['p2']:[])]),calls=[];
+    const result=await movePageMembership(set,'p1','p2',async(id,remove)=>{calls.push([id,remove]);if(remove)assert(set.has('p2'));});
+    assert.equal(result.status,'moved');
+    assert.deepEqual(calls,[['p2',false],['p1',true]]);
+    assert.deepEqual([...set].sort(),['p2','p3']);
+  }
+});
+test('Verschieben bei Fehlern: keine Quellentfernung nach fehlgeschlagenem Hinzufügen',async()=>{
+  const set=new Set(['p1','p3']),calls=[];
+  const result=await movePageMembership(set,'p1','p2',async(id,remove)=>{calls.push([id,remove]);throw Error('offline');});
+  assert.equal(result.status,'target-failed');
+  assert.deepEqual(calls,[['p2',false]]);
+  assert.deepEqual([...set],['p1','p3']);
+});
+test('Teilweise bestätigtes Verschieben behält das neue Ziel und meldet unsichere Quellentfernung',async()=>{
+  const set=new Set(['p1','p3']);
+  const result=await movePageMembership(set,'p1','p2',async(id,remove)=>{if(remove)throw Error('offline');});
+  assert.equal(result.status,'source-failed');
+  assert.deepEqual([...set].sort(),['p1','p2','p3']);
+  assert.equal((await movePageMembership(set,'p1','p1',async()=>assert.fail())).status,'unchanged');
 });
 
 test('Seitenreihenfolge: vor und nach einer Seite ablegen, unveränderte Reihenfolge erkennen',()=>{

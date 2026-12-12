@@ -7,20 +7,36 @@ export function photoImageSize(gridWidth, columns, devicePixelRatio=1, gap=10) {
   return pixels>250?'preview':'thumbnail';
 }
 
-// Dragging a page label onto a photo is an add, never a toggle.
-// Dragging a photo from a page back onto the timeline removes only that tag.
-export function dropAssignment(drag, target, assigned) {
+// Timeline/detail photos and page labels add assignments. A photo dragged
+// from the selected-page tray moves only its source assignment.
+// No drop outside a page may remove an assignment.
+export function dropAssignment(drag,target,assigned){
   if(!drag||!target)return null;
-  let id,tagId,remove=false;
+  let id,tagId;
   if(drag.kind==='page'&&target.kind==='photo'){
     id=target.id;tagId=drag.pageId;
   }else if(drag.kind==='photo'&&target.kind==='page'){
     id=drag.id;tagId=target.pageId;
-  }else if(drag.kind==='photo'&&target.kind==='timeline'&&drag.source){
-    id=drag.id;tagId=drag.source;remove=true;
+    if(drag.source){
+      if(!id||!tagId||tagId===drag.source||!assigned(id).has(drag.source))return null;
+      // Even if the target already contains the photo, the source can be removed.
+      return {id,tagId,remove:false,sourceTagId:drag.source};
+    }
   }else return null;
-  if(!id||!tagId||assigned(id).has(tagId)===!remove)return null;
-  return {id,tagId,remove};
+  if(!id||!tagId||assigned(id).has(tagId))return null;
+  return {id,tagId,remove:false};
+}
+
+// Immich has separate tag add/remove calls. Always confirm the target first,
+// including an idempotent add when it already contains the photo. Never
+// remove the source after a failed/uncertain add. Track only confirmed steps.
+export async function movePageMembership(set,source,target,write){
+  if(!source||!target||source===target||!set.has(source))return {status:'unchanged'};
+  try{await write(target,false);set.add(target);}
+  catch(error){return {status:'target-failed',error};}
+  try{await write(source,true);set.delete(source);}
+  catch(error){return {status:'source-failed',error};}
+  return {status:'moved'};
 }
 
 // Separate from the timeline state: sorting never alters an Immich tag.

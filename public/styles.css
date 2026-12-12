@@ -18,10 +18,8 @@
 .tray-remove{position:absolute;top:2px;right:2px;padding:0 5px;font-size:15px;line-height:20px;border-radius:5px;background:var(--surface)}
 .photo-image[draggable=true]{cursor:grab}
 .photo-image[draggable=true]:active,.tray-image:active{cursor:grabbing}
-.unassign-drop{padding:8px 12px;text-align:center;border:2px dashed var(--warn);background:var(--surface);color:var(--warn);font-weight:650;flex-shrink:0}
 .dragging-photo .page-row{outline:1px dashed var(--primary)}
 .page-row.drop-active{outline:2px solid var(--primary);background:var(--selected)}
-#timeline.drop-active,.unassign-drop.drop-active{outline:3px solid var(--warn);outline-offset:-3px;background:var(--selected)}
 @media(max-width:720px){.pages{grid-template-columns:1fr}.toolbar-actions{gap:4px;flex-wrap:wrap}.zoom-control{min-width:100px}.zoom-control input{width:100px}.toolbar{flex-wrap:wrap}.page-tray{padding:6px 10px}.tray-heading span{font-size:10px}}
 #photoPages[data-cols="1"] .photo-grid{grid-template-columns:repeat(1,minmax(0,1fr))}
 #photoPages[data-cols="2"] .photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -167,3 +165,11 @@
 #timelineArea #timeline{flex:1 1 0;min-height:0;min-width:0;overscroll-behavior-y:contain}
 #timelineArea[data-preview="true"] #timeline{visibility:hidden}
 #timelineArea .timeline-loading{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;max-width:90%;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:12px;box-shadow:0 2px 6px #0002}
+
+/* An explicit X on each membership removes just that page assignment. */
+.assignment-chip{display:inline-flex;align-items:center;gap:3px;max-width:100%;min-width:0;padding:1px 3px 1px 5px}
+.assignment-chip .chip-label{min-width:0;overflow-wrap:anywhere}
+.chip-remove{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;border:0;border-radius:4px;padding:0 3px;background:transparent;color:inherit;font-size:14px;line-height:1;font-weight:600;cursor:pointer}
+.chip-remove:hover:not(:disabled),.chip-remove:focus-visible{background:var(--surface);color:light-dark(#a22626,#ff9c9c)}
+#preview .assignment-chip{padding:3px 4px 3px 7px;font-size:12px}
+#preview .chip-remove{min-width:22px;height:22px;font-size:17px}
