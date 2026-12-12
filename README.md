@@ -6,7 +6,7 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 
 - Chronologische Foto-Timeline (älteste zuerst), gruppiert nach Aufnahmetag; Vorschaubilder und automatische Nachladung beim Scrollen.
 - Einstellbare, inklusive Datumsgrenzen. Nur Fotos aus der normalen Immich-Timeline werden angezeigt.
-- Automatische Speicherung von Datumsgrenzen, zuletzt gewähltem Buchpräfix, Zielseite und sichtbarem Foto (Asset-ID, Suchseite, Scroll-Offset) im Browser. Bei erneutem Öffnen wird an der letzten Position fortgesetzt. Wenn sich der Bestand wesentlich geändert hat, wird die gespeicherte Suchseite als Näherung verwendet. Beim Wechsel zwischen Buchpräfixen wird der jeweilige Arbeitsstand wiederhergestellt.
+- Automatische serverseitige Speicherung der Fotobücher, Datumsgrenzen, Seitenreihenfolge und sichtbaren Foto-ID (Asset-ID, Suchseite, Scroll-Offset). Lokale Anzeigepräferenzen bleiben im Browser. Bei erneutem Öffnen, auch auf einem anderen Gerät, wird der zuletzt gespeicherte Arbeitsstand wiederhergestellt. Bei wesentlich geändertem Bestand dient die Suchseite als Näherung.
 - Vorab angelegte Seitentags: vorhandene passende Tags werden geladen; neue Seiten lassen sich einzeln oder als nummerierte Liste anlegen.
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.

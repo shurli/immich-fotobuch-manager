@@ -20,6 +20,12 @@ async function visibleAnchor(page,id){
     return r.bottom>timeline.top&&r.top<timeline.bottom;
   },id);
 }
+async function firstVisibleId(page){
+  return page.locator('#timeline').evaluate(n=>{
+    const t=n.getBoundingClientRect();
+    return [...n.querySelectorAll('.photo')].find(card=>{const r=card.getBoundingClientRect();return r.bottom>t.top&&r.top<t.bottom;})?.dataset.id;
+  });
+}
 async function longPress(page,cdp,id){
   const photo=card(page,id).locator('.photo-image');
   await photo.scrollIntoViewIfNeeded();
@@ -53,7 +59,8 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await setZoom(dp,6);
     await dp.locator('#timeline').evaluate(n=>{n.scrollTop=950;});
     await dp.waitForFunction(()=>document.getElementById('timeline').scrollTop>500);
-    const saved=await waitBook(fixture,r=>JSON.stringify(r.order)===JSON.stringify(order)&&r.progress?.from==='2026-01-02'&&r.progress?.to==='2026-01-04'&&r.progress?.anchor?.id!==photoId(24)&&!!r.progress?.anchor?.height);
+    const desktopAnchor=await firstVisibleId(dp);assert(desktopAnchor&&desktopAnchor!==photoId(24));
+    const saved=await waitBook(fixture,r=>JSON.stringify(r.order)===JSON.stringify(order)&&r.progress?.from==='2026-01-02'&&r.progress?.to==='2026-01-04'&&r.progress?.anchor?.id===desktopAnchor&&!!r.progress?.anchor?.height);
     await visibleAnchor(dp,saved.progress.anchor.id);
     // Register a second photobook on the same server, without any browser cache.
     const add=await fetch(fixture.url+'/api/book',{method:'POST',headers:{'Content-Type':'application/json','x-fotobuch-action':'1'},body:JSON.stringify({prefix:OTHER,order:[F2,F1],progress:{from:'2026-01-01',to:'2026-01-01',anchor:null}})});
@@ -113,7 +120,8 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await page.locator('#sidebar').waitFor({state:'hidden'});assert.deepEqual(await pageIds(page),finalOrder);
     assert.equal(await page.locator('#from').inputValue(),'2026-01-02');
     await page.locator('#timeline').evaluate(n=>{n.scrollTop=1100;});
-    const mobileSaved=await waitBook(fixture,r=>r.progress?.anchor?.height>100&&r.progress.anchor.id!==photoId(24)&&r.progress.anchor.id!==saved.progress.anchor.id);
+    const mobileAnchor=await firstVisibleId(page);assert(mobileAnchor&&mobileAnchor!==photoId(24));
+    const mobileSaved=await waitBook(fixture,r=>r.progress?.anchor?.height>100&&r.progress.anchor.id===mobileAnchor);
     await mobile.close();sessions.pop();
     const back=await openFixture(browser,fixture,{state:{from:'2025-01-01',to:'2025-01-02',zoom:5},order:[P3,P2,P1]});
     sessions.push(back);
