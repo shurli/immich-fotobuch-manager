@@ -11,6 +11,14 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Desktop-Regressionsschutz (Referenz: 0.3.5)
+
+Die Desktop-Oberfläche und die bestehenden Arbeitsabläufe sind jetzt durch zusätzliche Chromium-Browsertests und einen visuellen Vergleich mit dem unveränderlichen Commit `3458754034c6dc9a25cbceecf5cd99584b9c833b` abgesichert. GitHub Actions führt diese Prüfungen bei jedem Push und Pull Request aus. Die Docker-Veröffentlichung hängt von den bisherigen Tests **und** den Desktop-Regressionstests ab.
+
+Die visuelle Prüfung umfasst sechs Desktop-Viewport-/Pixeldichte-Profile im Hell- und Dunkelmodus, jeweils Timeline, Einstellungen, Zielseitenleiste, Detailansicht und gezoomte Timeline. Referenz- und aktuelle Screenshots, Geometrie und Differenzen werden als CI-Artefakt gespeichert. Details, Testmatrix, Grenzen und lokale Ausführung: [Desktop-Testvertrag](tests/DESKTOP.md).
+
+Bei späteren Mobiländerungen bleibt die Desktop-Referenz unverändert. Eine absichtliche Desktop-Änderung erfordert eine ausdrückliche Entscheidung und eine überprüfte Aktualisierung der Referenz, nicht das automatische Überschreiben von Snapshots.
+
 ## Neu in 0.3.5
 
 - Fotos aus der geöffneten Zielseitenleiste werden beim Ziehen auf eine andere Seite links verschoben: zuerst wird der Zieltag bestätigt, anschließend nur der Quelltag entfernt. Ist die Zielzuordnung schon vorhanden, wird trotzdem die Quelle entfernt. Weitere Tags bleiben erhalten. Bei einem Fehler wird der bestätigte Zwischenstand angezeigt; ein unklarer Zustand lässt sich mit Neu laden abgleichen.

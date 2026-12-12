@@ -5,3 +5,6 @@ node_modules
 *.log
 *.test.mjs
 README.md
+test-results/
+.desktop-reference/
+tests/

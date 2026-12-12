@@ -23,9 +23,45 @@ jobs:
         run: node tests/browser-smoke.mjs
       - run: docker build -t immich-fotobuch-manager:test .
 
+  desktop-regression:
+    name: Desktop regression (0.3.5 baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pinned desktop reference
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/desktop-reference"
+          git archive 3458754034c6dc9a25cbceecf5cd99584b9c833b | tar -x -C "$RUNNER_TEMP/desktop-reference"
+          echo "DESKTOP_REFERENCE_DIR=$RUNNER_TEMP/desktop-reference" >> "$GITHUB_ENV"
+          echo "DESKTOP_ARTIFACT_DIR=$GITHUB_WORKSPACE/test-results/desktop" >> "$GITHUB_ENV"
+      - name: Browser and image comparison dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.65.2 pixelmatch@7.1.0 pngjs@7.0.0
+          npx playwright install --with-deps chromium
+      - name: Desktop workflows and safety
+        run: npm run test:desktop
+      - name: Desktop pixel and geometry regression
+        if: ${{ !cancelled() }}
+        run: npm run test:desktop:visual
+      - name: Desktop reference/current screenshots and comparison reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-regression
+          path: test-results/desktop/
+          retention-days: 30
+          if-no-files-found: warn
+
   publish:
     name: Build and Publish Docker Image
-    needs: test
+    needs: [test, desktop-regression]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
