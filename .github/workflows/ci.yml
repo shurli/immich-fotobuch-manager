@@ -24,6 +24,13 @@ jobs:
       - name: Mobile touch and cross-device book synchronization
         if: ${{ !cancelled() }}
         run: node --test tests/mobile-functional.mjs
+      - name: Mobile failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-failure
+          path: test-results/mobile/
+          if-no-files-found: ignore
       - run: docker build -t immich-fotobuch-manager:test .
 
   desktop-regression:

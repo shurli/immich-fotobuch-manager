@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {createApp} from '../server.mjs';
 import {makeFixture,openFixture,ready,pageIds,card,chip,target,settingsPanel,setZoom,uid,photoId,BOOK,OTHER,P1,P2,P3,F1,F2} from './desktop-fixture.mjs';
@@ -31,9 +32,14 @@ async function longPress(page,cdp,id){
   await photo.scrollIntoViewIfNeeded();
   const box=await photo.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-  await page.locator('#mobileAssign').waitFor({state:'visible'});
+  await page.waitForFunction(id=>document.querySelector('.photo[data-id="'+id+'"] .photo-image')?.classList.contains('mobile-press-ready'),id);
+  assert.equal(await page.locator('#mobileAssign').evaluate(n=>n.open),false,'The held finger must not be over newly opened dialog controls');
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  assert.equal(await page.locator('#mobileAssign').evaluate(n=>n.matches(':modal')),true);
+  await page.waitForFunction(()=>document.getElementById('mobileAssign').matches(':modal'));
+  // Detect any delayed compatibility click after the long press.
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('#mobileAssign').evaluate(n=>n.matches(':modal')),true,'Releasing a long press must not close or activate the selection');
+
 }
 async function choose(page,label){
   await page.locator('#mobileAssignPages').getByRole('button',{name:label,exact:true}).tap();
@@ -68,6 +74,7 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await desktop.close();sessions.pop();
     const mobile=await openFixture(browser,fixture,{viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:2,state:{from:'2025-01-01',to:'2025-12-31',zoom:12,anchor:{id:photoId(0),page:1,offset:0}},order:[P2,P1,P3]});
     sessions.push(mobile);const page=mobile.page,cdp=await mobile.context.newCDPSession(page);
+    await mobile.context.tracing.start({screenshots:true,snapshots:true,sources:true});
     assert.deepEqual(await pageIds(page),order);
     assert.equal(await page.locator('#from').inputValue(),'2026-01-02');assert.equal(await page.locator('#to').inputValue(),'2026-01-04');
     await visibleAnchor(page,saved.progress.anchor.id);
@@ -80,7 +87,9 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await page.locator('#mobileColumns').tap();
     assert.equal(await page.locator('#photoPages').getAttribute('data-cols'),'2');
     const photo=photoId(30);
+    const beforeLongPress=[...fixture.members.entries()].filter(([,ids])=>ids.has(photo)).map(([tag])=>tag);
     await longPress(page,cdp,photo);
+    assert.deepEqual([...fixture.members.entries()].filter(([,ids])=>ids.has(photo)).map(([tag])=>tag),beforeLongPress,'Long press alone must not change any assignments');
     assert.equal(await page.locator('#preview').evaluate(n=>n.open),false);
     await choose(page,'Seite 02');
     assert(fixture.members.get(P2).has(photo));
@@ -122,6 +131,7 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await page.locator('#timeline').evaluate(n=>{n.scrollTop=1100;});
     const mobileAnchor=await firstVisibleId(page);assert(mobileAnchor&&mobileAnchor!==photoId(24));
     const mobileSaved=await waitBook(fixture,r=>r.progress?.anchor?.height>100&&r.progress.anchor.id===mobileAnchor);
+    await mobile.context.tracing.stop();
     await mobile.close();sessions.pop();
     const back=await openFixture(browser,fixture,{state:{from:'2025-01-01',to:'2025-01-02',zoom:5},order:[P3,P2,P1]});
     sessions.push(back);
@@ -130,6 +140,14 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await visibleAnchor(back.page,mobileSaved.progress.anchor.id);
     assert(fixture.members.get(P3).has(photo));assert(fixture.members.get(uid(4)).has(photo));
     assert.equal(fixture.assets.length,96);
+  }catch(error){
+    await mkdir('test-results/mobile',{recursive:true});
+    const active=sessions.at(-1);
+    if(active){
+      await active.page.screenshot({path:'test-results/mobile/failure.png',fullPage:true}).catch(()=>{});
+      await active.context.tracing.stop({path:'test-results/mobile/trace.zip'}).catch(()=>{});
+    }
+    throw error;
   }finally{
     try{for(const session of sessions.reverse())await session.close();}
     finally{await fixture.close();await browser.close();}

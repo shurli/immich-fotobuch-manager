@@ -218,7 +218,7 @@
   #photoPages .photo-info .assign{width:auto;margin:0;padding:4px 6px;min-height:30px;font-size:11px;white-space:nowrap;flex:0 0 auto}
   #photoPages .assignment-chip{font-size:11px;padding:2px 3px 2px 5px}
   #photoPages .chip-remove{height:24px;min-width:24px;font-size:17px}
-  #photoPages .photo.mobile-marked{outline:3px solid var(--primary);outline-offset:-3px}
+  #photoPages .photo.mobile-marked,#photoPages .photo-image.mobile-press-ready,#preview #previewImage.mobile-press-ready{outline:3px solid var(--primary);outline-offset:-3px}
   #preview #mobilePreviewAssign{display:inline-flex!important;font-size:12px;white-space:nowrap;min-height:36px}
   #preview .preview-footer>span{display:none}
   #preview #previewImage{touch-action:pan-y;-webkit-touch-callout:none;user-select:none;cursor:pointer}

@@ -672,27 +672,50 @@ $('mobileAssignClose').onclick=closeMobileAssignment;
 $('mobileAssign').addEventListener('cancel',e=>{e.preventDefault();closeMobileAssignment();});
 $('mobileAssign').addEventListener('close',()=>{if(mobileAssignmentId)closeMobileAssignment();});
 $('mobilePreviewAssign').onclick=()=>openMobileAssignment(previewState?.id);
+// A long press arms the photo while the finger is down. Open the dialog only
+// on release, so its controls cannot receive the remainder of that gesture.
+// A browser-generated click after pointerup is not a new intentional tap.
+let ignoreMobileReleaseClick=false;
+document.addEventListener('pointerdown',()=>{ignoreMobileReleaseClick=false;},true);
+document.addEventListener('click',e=>{
+  if(mobileView()&&ignoreMobileReleaseClick&&(e.detail>0||e.pointerType)){
+    ignoreMobileReleaseClick=false;e.preventDefault();e.stopImmediatePropagation();
+  }
+},true);
 function attachMobilePress(node,getId,onTap=null){
-  let press=null,suppress=false;
-  const cancel=()=>{if(press)clearTimeout(press.timer);press=null;};
+  let press=null;
+  const cancel=()=>{
+    if(press)clearTimeout(press.timer);
+    press=null;node.classList.remove('mobile-press-ready');
+  };
   node.addEventListener('pointerdown',e=>{
     if(!mobileView()||!e.isPrimary||e.button!==0)return;
-    cancel();suppress=false;
-    const start={pointer:e.pointerId,x:e.clientX,y:e.clientY,timer:null};
+    cancel();
+    const start={pointer:e.pointerId,x:e.clientX,y:e.clientY,timer:null,armed:false};
     start.timer=setTimeout(()=>{
-      if(press!==start)return;
-      suppress=openMobileAssignment(getId());cancel();
+      if(press!==start||!ready||changing||pending.size)return;
+      start.armed=true;node.classList.add('mobile-press-ready');
     },500);
     press=start;
   });
   node.addEventListener('pointermove',e=>{
     if(press&&e.pointerId===press.pointer&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();
   });
-  for(const name of ['pointerup','pointercancel','pointerleave','lostpointercapture'])node.addEventListener(name,cancel);
+  node.addEventListener('pointerup',e=>{
+    if(!press||e.pointerId!==press.pointer)return;
+    const armed=press.armed;
+    cancel();
+    if(armed&&mobileView()){
+      ignoreMobileReleaseClick=true;
+      e.preventDefault();
+      openMobileAssignment(getId());
+    }
+  });
+  for(const name of ['pointercancel','pointerleave','lostpointercapture'])node.addEventListener(name,cancel);
   node.addEventListener('contextmenu',e=>{if(mobileView())e.preventDefault();});
   node.addEventListener('dragstart',e=>{if(mobileView())e.preventDefault();});
   if(onTap)node.addEventListener('click',e=>{
-    if(mobileView()&&(suppress||$('mobileAssign').open)){suppress=false;e.preventDefault();e.stopPropagation();return;}
+    if(mobileView()&&$('mobileAssign').open){e.preventDefault();e.stopPropagation();return;}
     onTap();
   });
 }
