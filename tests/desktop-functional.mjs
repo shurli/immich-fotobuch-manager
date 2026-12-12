@@ -118,6 +118,8 @@ run('Arbeitsstand: Datum, Zoom, Zielseite, Höhe, Reihenfolge und Scrollanker pr
   assert.equal(await card(page,photoId(24)).count(),1);
   const filtered=f.calls.findLast(c=>c.path==='/api/search/metadata'&&!c.body.tagIds);
   assert.equal(filtered.body.takenAfter,'2026-01-01T23:00:00.000Z');assert.equal(filtered.body.takenBefore,'2026-01-04T22:59:59.999Z');
+  // Close the overlay before interacting with the covered sidebar.
+  await settingsPanel(page,false);
   await select(page,P2);await setZoom(page,6);
   await page.locator('#trayHandle').focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
   await target(page,P3).focus();await page.keyboard.press('Alt+ArrowUp');
@@ -132,8 +134,10 @@ run('Arbeitsstand: Datum, Zoom, Zielseite, Höhe, Reihenfolge und Scrollanker pr
   const saved=await currentState(page,f.config.scope);
   assert.equal(saved.from,'2026-01-02');assert.equal(saved.to,'2026-01-04');assert.equal(saved.selected,P2);assert.equal(saved.zoom,6);assert.equal(saved.trayHeight,200);
   await switchBook(page,OTHER);assert.deepEqual(await pageIds(page),[F1,F2]);
+  await settingsPanel(page,false);
   await select(page,F2);await setZoom(page,4);
   await target(page,F2).focus();await page.keyboard.press('Alt+ArrowUp');await expectOrder(page,[F2,F1]);
+  await settingsPanel(page);
   await page.locator('#from').fill('2026-01-03');await page.locator('#to').fill('2026-01-03');await page.locator('#apply').click();await ready(page);
   await page.waitForFunction(()=>document.querySelectorAll('.photo').length===24);
   await switchBook(page,BOOK);await expectOrder(page,order);
