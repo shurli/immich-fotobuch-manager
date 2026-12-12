@@ -45,6 +45,21 @@ async function choose(page,label){
   await page.locator('#mobileAssignPages').getByRole('button',{name:label,exact:true}).tap();
   await page.locator('#mobileAssign').waitFor({state:'hidden'});await ready(page);
 }
+// Chromium intentionally consumes the next tap while a touch fling is still
+// moving. Do not retry or force-click a failed control: first establish that
+// the swipe has ended, then exercise the actual tap once.
+async function waitForScrollIdle(page){
+  await page.locator('#timeline').evaluate(node=>new Promise((resolve,reject)=>{
+    let top=node.scrollTop,lastChange=performance.now(),start=lastChange;
+    function frame(now){
+      if(node.scrollTop!==top){top=node.scrollTop;lastChange=now;}
+      if(now-lastChange>=300){resolve();return;}
+      if(now-start>=10000){reject(new Error('Timeline did not settle after the touch swipe'));return;}
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }));
+}
 async function swipeUp(page,cdp){
   const box=await page.locator('#timeline').boundingBox(),x=box.x+box.width*.3,y=box.y+box.height*.7;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
@@ -109,6 +124,10 @@ test('Desktop to mobile to desktop: server books, order, date and scroll, long p
     await swipeUp(page,cdp);
     await page.waitForFunction(()=>document.getElementById('timeline').scrollTop>50);
     assert.equal(await page.locator('#mobileAssign').isVisible(),false);
+    assert.equal(await page.locator('#preview').evaluate(n=>n.open),false);
+    await waitForScrollIdle(page);
+    assert.equal(await page.locator('#mobileAssign').isVisible(),false);
+    assert.equal(await page.locator('#sidebar').isVisible(),false);
     // Page creation and ordering are not present in the normal timeline.
     await page.locator('#mobileManageButton').tap();await page.locator('#sidebar').waitFor({state:'visible'});
     await page.getByRole('button',{name:'Seite 02 nach oben',exact:true}).tap();
