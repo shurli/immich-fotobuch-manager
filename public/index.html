@@ -14,12 +14,13 @@
       <button id="refresh" class="icon-tool" title="Tags und Timeline neu laden" aria-label="Neu laden">↻</button>
       <button id="renameSelected" class="icon-tool" title="Ausgewählte Seite umbenennen" aria-label="Ausgewählte Seite umbenennen" disabled>✎</button>
       <button id="deleteSelected" class="icon-tool danger" title="Ausgewählte Seite löschen" aria-label="Ausgewählte Seite löschen" disabled>×</button>
-      <span id="sidebarCount" class="sidebar-count" title="Anzahl der Fotobuch-Seiten">0</span>
+      <span id="sidebarCount" class="sidebar-count" title="Anzahl der Fotobuch-Seiten">0</span><button id="mobileManageClose" class="mobile-only icon-tool" type="button" aria-label="Seitenverwaltung schließen">Fertig</button>
     </div>
     <section id="settingsPanel" class="settings-panel" hidden aria-label="Grundeinstellungen">
-      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.3.5</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
+      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.4.0</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
       <section class="filters">
-        <label>Tag-Präfix<input id="prefix" maxlength="150" placeholder="Fotobuch/2026"></label>
+        <label class="mobile-only">Gespeicherte Fotobücher<select id="mobileBooks" aria-label="Gespeichertes Fotobuch auswählen"></select></label>
+        <label>Tag-Präfix<input id="prefix" maxlength="150" placeholder="Fotobuch/2026" autocomplete="off"></label><datalist id="bookOptions"></datalist>
         <div class="date-fields"><label>Von<input id="from" type="date"></label><label>Bis<input id="to" type="date"></label></div>
         <button id="apply" class="primary">Anwenden</button><span id="status" role="status">Verbinden …</span>
       </section>
@@ -39,6 +40,7 @@
     </div>
   </aside>
   <section class="workspace" id="workspace">
+    <header id="mobileBar" class="mobile-only" aria-label="Mobile Fotobuch-Werkzeuge"><button id="mobileBookButton" type="button" aria-label="Fotobuch und Datumsbereich auswählen">Fotobuch</button><button id="mobileColumns" type="button" aria-label="Zwischen einer und zwei Spalten wechseln">2 Spalten</button><button id="mobileManageButton" type="button">Seiten</button></header>
     <div class="toolbar">
       <div class="target-summary"><strong id="target">Zielseite wählen</strong><span id="targetHint" class="muted"></span></div>
       <div class="toolbar-actions">
@@ -59,10 +61,15 @@
   <div class="preview-head"><div class="preview-title"><strong id="previewName"></strong><span id="previewPosition" class="muted small" aria-live="polite"></span></div><button id="closePreview" autofocus>Schließen</button></div>
   <div class="preview-stage"><button id="previewPrev" class="preview-nav" type="button" aria-label="Vorheriges Foto" title="Vorheriges Foto (← oder ↑)">‹</button><img id="previewImage" alt="Fotovorschau" draggable="true" title="Foto auf eine Seite links oder die geöffnete Zielseite ziehen"><button id="previewNext" class="preview-nav" type="button" aria-label="Nächstes Foto" title="Nächstes Foto (→ oder ↓)">›</button></div>
   <div class="preview-memberships"><span class="muted small">Verwendet auf:</span><div id="previewTags" class="chips" aria-live="polite"></div></div>
-  <div class="preview-footer"><a id="openImmich" target="_blank" rel="noopener noreferrer">In Immich öffnen</a><span class="muted small">Foto nach links oder oben ziehen · ← / ↑ zurück · → / ↓ weiter</span></div>
+  <div class="preview-footer"><button id="mobilePreviewAssign" class="mobile-only" type="button">＋ Seite wählen</button><a id="openImmich" target="_blank" rel="noopener noreferrer">In Immich öffnen</a><span class="muted small">Foto nach links oder oben ziehen · ← / ↑ zurück · → / ↓ weiter</span></div>
   </dialog>
   </div>
   </section>
 </main>
+<dialog id="mobileAssign" aria-labelledby="mobileAssignTitle">
+  <div class="mobile-assign-head"><div><h2 id="mobileAssignTitle">Foto einer Seite zuordnen</h2><p id="mobileAssignName" class="muted small"></p></div><button id="mobileAssignClose" type="button" aria-label="Seitenauswahl schließen">×</button></div>
+  <p id="mobileAssignHint" class="muted small"></p>
+  <div id="mobileAssignPages" aria-label="Verfügbare Fotobuchseiten"></div>
+</dialog>
 <div id="toast" role="alert" hidden></div><script type="module" src="/assets/app.js"></script>
 </body></html>

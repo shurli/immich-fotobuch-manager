@@ -16,9 +16,15 @@ services:
       APP_USERNAME: ${APP_USERNAME:-}
       APP_PASSWORD: ${APP_PASSWORD:-}
       REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
+      FOTOBOOK_DATA_DIR: /app/data
+    volumes:
+      - fotobuch-data:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
 networks:
   immich:
     external: true
     name: ${IMMICH_NETWORK:-immich_default}
+
+volumes:
+  fotobuch-data:

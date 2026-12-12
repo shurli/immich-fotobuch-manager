@@ -111,8 +111,8 @@ export async function makeFixture(createApp,{photoCount=36,pageCount=42,seed=tru
   return {url,config,assets,tags,members,calls,faults,unexpected,async close(){await Promise.all([stop(app),stop(upstream)]);}};
 }
 
-export async function openFixture(browser,fixture,{viewport={width:1440,height:900},colorScheme='light',deviceScaleFactor=1,book=BOOK,state={},order=null,settings=false}={}){
-  const context=await browser.newContext({viewport,colorScheme,deviceScaleFactor,locale:'de-AT',timezoneId:'Europe/Vienna',reducedMotion:'reduce'});
+export async function openFixture(browser,fixture,{viewport={width:1440,height:900},colorScheme='light',deviceScaleFactor=1,hasTouch=false,isMobile=false,book=BOOK,state={},order=null,settings=false}={}){
+  const context=await browser.newContext({viewport,colorScheme,deviceScaleFactor,hasTouch,isMobile,locale:'de-AT',timezoneId:'Europe/Vienna',reducedMotion:'reduce'});
   const page=await context.newPage();page.setDefaultTimeout(15000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(({scope,book,state,order,settings,from,to})=>{

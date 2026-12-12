@@ -121,6 +121,9 @@ try{
   // must leave the former first visible image at the same viewport offset.
   for(let i=0;i<303;i++)assets.push({id:uid(1000+i),originalFileName:`Foto-${i}.jpg`,fileCreatedAt:'2026-01-03T10:00:00Z'});
   const config=await (await fetch(url+'/api/config')).json();
+  // Since 0.4.0 a new browser resumes the authoritative server progress.
+  const seeded=await fetch(url+'/api/book',{method:'PATCH',headers:{'Content-Type':'application/json','x-fotobuch-action':'1'},body:JSON.stringify({prefix:'Fotobuch',progress:{from:'2026-01-01',to:'2026-12-31',anchor:{id:assets[240].id,page:3,offset:10}}})});
+  assert.equal(seeded.status,200);
   const resume=await browser.newPage({viewport:{width:1440,height:900}});
   resume.on('pageerror',err=>errors.push(err.message));
   await resume.addInitScript(({scope,id,selected})=>{

@@ -11,6 +11,17 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.4.0
+
+- **Gemeinsame Fotobücher:** bekannte Präfixe, Seitenreihenfolge und Arbeitsfortschritt werden zentral gespeichert. Die Fotos und Seitentags bleiben in Immich. Beim Öffnen oder Wechseln eines Buchs wird der Serverstand geladen. Datumsgrenzen und die letzte sichtbare Foto-ID einschließlich Scrollversatz werden geteilt. Zoom und Zielseitenleistenhöhe bleiben gerätespezifische Anzeigeeinstellungen.
+- **Migration:** beim ersten Öffnen werden noch nicht am Server vorhandene Bücher und deren lokale Reihenfolge/Arbeitsstände aus dem bisherigen Browser-Speicher übernommen. Ein vorhandener Serverstand hat Vorrang. Öffne dafür die neue Version zunächst mit dem bisher benutzten Browser. In den Desktop-Einstellungen zeigt das Präfix-Feld beim Fokussieren bekannte Bücher als Vorschläge an; auf Mobilgeräten gibt es eine direkte Buchauswahl.
+- **Mobile Ansicht:** die Timeline füllt fast den gesamten Bildschirm, mit einem Umschalter für eine oder zwei Spalten. Vorhandene Seitentags bleiben am Foto sichtbar. Ein langes Antippen öffnet die Seitenauswahl; nach Auswahl wird das Foto zugeordnet und die Auswahl geschlossen. Ein kurzer Tap öffnet wie bisher die Detailansicht; Wischen scrollt. Mehrfachverwendung wird in der Auswahl angezeigt. Das kleine „+ Seite“ ist die Alternative zum langen Antippen.
+- **Seitenverwaltung:** mobil nur über „Seiten“ sichtbar. Schnellanlage, Sammelanlage, Umbenennen, Löschen und Sortieren über Auf-/Ab-Schaltflächen. Desktop-Drag-and-Drop bleibt erhalten.
+- **Persistenz:** das neue Docker-Compose-File bindet das benannte Volume `fotobuch-data` unter `/app/data` ein. Die Datei `books.json` enthält ausschließlich Fotobuch-Metadaten (keine Fotos und keinen API-Key) und wird atomar geschrieben. Bei Updates wird das Volume weiterverwendet; nicht mit `docker compose down -v` löschen. Beim eigenständigen Start per Node wird standardmäßig `./data` verwendet, alternativ `FOTOBOOK_DATA_DIR`. Eine Instanz pro Volume betreiben.
+- **Synchronisierung:** gemeinsamer Stand für alle Geräte derselben Installation, keine persönlichen getrennten Profile. Bei gleichzeitigem Bearbeiten desselben Buchs gilt der jeweils zuletzt erfolgreich gespeicherte Arbeitsstand bzw. die letzte Reihenfolgenänderung. Beim erneuten Öffnen oder Aktualisieren wird der Serverstand übernommen; kein Live-Merge offener Tabs. Scrollpositionen werden kurz verzögert gespeichert, beim Verlassen zusätzlich nach Möglichkeit übertragen. Bei Netzfehlern wird ein Hinweis angezeigt.
+
+**Update von 0.3.x:** einmalig auch die aktualisierte `docker-compose.yml` übernehmen (vorhandene Umgebungsvariablen und eigene Compose-Anpassungen behalten), damit das neue Datenvolume dauerhaft eingebunden ist. Danach `docker compose pull && docker compose up -d`. Öffne anschließend die Anwendung zunächst im bisherigen Desktop-Browser, um die bestehenden lokalen Fotobücher zu übernehmen.
+
 ## Desktop-Regressionsschutz (Referenz: 0.3.5)
 
 Die Desktop-Oberfläche und die bestehenden Arbeitsabläufe sind jetzt durch zusätzliche Chromium-Browsertests und einen visuellen Vergleich mit dem unveränderlichen Commit `3458754034c6dc9a25cbceecf5cd99584b9c833b` abgesichert. GitHub Actions führt diese Prüfungen bei jedem Push und Pull Request aus. Die Docker-Veröffentlichung hängt von den bisherigen Tests **und** den Desktop-Regressionstests ab.
@@ -127,7 +138,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Seit 0.3.3 prüft CI zus
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.3.5`), die Minor-Version (z. B. `0.3`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.4.0`), die Minor-Version (z. B. `0.4`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull

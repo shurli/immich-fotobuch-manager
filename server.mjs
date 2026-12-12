@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { createBookStore } from './book-store.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.3.5';
+const VERSION = '0.4.0';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -45,6 +46,33 @@ function bounds(query) {
   if (result.takenAfter && result.takenBefore && result.takenAfter > result.takenBefore) throw fail(400,'Startdatum liegt nach dem Enddatum.');
   return result;
 }
+function calendarDate(value){
+  if(value==='')return value;
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw fail(400,'Ungültiges Fotobuch-Datum.');
+  return value;
+}
+function bookProgress(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw fail(400,'Ungültiger Arbeitsstand.');
+  const from=calendarDate(value.from),to=calendarDate(value.to);
+  if(from&&to&&from>to)throw fail(400,'Startdatum liegt nach dem Enddatum.');
+  let anchor=null;
+  if(value.anchor!=null){
+    const a=value.anchor;
+    if(typeof a!=='object'||!Number.isSafeInteger(a.page)||a.page<1||a.page>100000||!Number.isFinite(a.offset)||Math.abs(a.offset)>100000)throw fail(400,'Ungültige Scrollposition.');
+    anchor={id:uuid(a.id),page:a.page,offset:a.offset};
+    if(a.height!==undefined){
+      if(!Number.isFinite(a.height)||a.height<=0||a.height>100000)throw fail(400,'Ungültige Bildhöhe.');
+      anchor.height=a.height;
+    }
+  }
+  return {from,to,anchor};
+}
+function orderedIds(raw,pages){
+  if(raw!==null&&(!Array.isArray(raw)||raw.length>2000))throw fail(400,'Ungültige Seitenreihenfolge (max. 2000 IDs).');
+  const remaining=new Set(pages.map(page=>page.id)),order=[];
+  for(const id of raw||[]){uuid(id);if(remaining.delete(id))order.push(id);}
+  return order.concat([...remaining]);
+}
 function pageNumber(raw) { const n = Number(raw || 1); if (!Number.isSafeInteger(n) || n < 1 || n > 100000) throw fail(400,'Ungültige Seitennummer der Timeline.'); return n; }
 function json(res, status, value) { res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}); res.end(JSON.stringify(value)); }
 async function body(req) {
@@ -68,6 +96,7 @@ export function createApp(env = process.env) {
   const defaultPrefix = prefixOf(env.FOTOBOOK_TAG_PREFIX || 'Fotobuch');
   const scope = createHash('sha256').update(`${url}\0${key}`).digest('hex').slice(0,20);
   const timeout = Number(env.REQUEST_TIMEOUT_MS || 30000);
+  const books=createBookStore(env.FOTOBOOK_DATA_DIR?resolve(env.FOTOBOOK_DATA_DIR,'books.json'):null);
   async function immich(route, method='GET', payload) {
     if (!key) throw fail(503,'IMMICH_API_KEY ist nicht konfiguriert.');
     let r;
@@ -95,7 +124,7 @@ export function createApp(env = process.env) {
     }
     return [...ids];
   }
-  const files = {'/':['index.html','text/html'], '/assets/app.js':['app.js','text/javascript'], '/assets/interaction.mjs':['interaction.mjs','text/javascript'], '/assets/styles.css':['styles.css','text/css']};
+  const files = {'/':['index.html','text/html'], '/assets/app.js':['app.js','text/javascript'], '/assets/interaction.mjs':['interaction.mjs','text/javascript'], '/assets/books.mjs':['books.mjs','text/javascript'], '/assets/styles.css':['styles.css','text/css']};
   return http.createServer(async (req,res)=>{
     try {
       const u=new URL(req.url,'http://localhost'); const method=req.method; const p=u.pathname;
@@ -103,13 +132,36 @@ export function createApp(env = process.env) {
       if(user && !safeEqual(req.headers.authorization||'',`Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`)) {res.setHeader('WWW-Authenticate','Basic realm="Immich Fotobuch Manager"');return json(res,401,{error:'Anmeldung erforderlich.'});}
       res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','no-referrer'); res.setHeader('X-Frame-Options','DENY');
       if (method==='GET' && p==='/api/config') return json(res,200,{version:VERSION,defaultPrefix,publicUrl,scope,configured:!!key});
-      if (method==='GET' && p==='/api/pages') return json(res,200,await tags(prefixOf(u.searchParams.get('prefix'))));
+      if(method==='GET'&&p==='/api/books')return json(res,200,await books.list());
+      if(method==='GET'&&p==='/api/book')return json(res,200,await books.get(prefixOf(u.searchParams.get('prefix'))));
+      if(method==='POST'&&p==='/api/book'){
+        const b=await body(req),prefix=prefixOf(b.prefix),existing=await books.get(prefix);
+        if(existing){
+          // Reconcile externally added/deleted Immich tags on opening a book.
+          await books.reconcile(prefix,await tags(prefix));
+          return json(res,200,await books.get(prefix));
+        }
+        const pages=await tags(prefix);
+        const initial={order:orderedIds(b.order??null,pages),progress:b.progress==null?null:bookProgress(b.progress)};
+        return json(res,200,await books.ensure(prefix,initial));
+      }
+      if(method==='PATCH'&&p==='/api/book'){
+        const b=await body(req),prefix=prefixOf(b.prefix),patch={};
+        if(!(await books.get(prefix)))throw fail(404,'Fotobuch zuerst öffnen.');
+        if(Object.hasOwn(b,'progress'))patch.progress=bookProgress(b.progress);
+        if(Object.hasOwn(b,'order'))patch.order=orderedIds(b.order,await tags(prefix));
+        if(!Object.keys(patch).length)throw fail(400,'Keine Fotobuch-Änderung angegeben.');
+        return json(res,200,await books.patch(prefix,patch));
+      }
+      if (method==='GET' && p==='/api/pages'){
+        const prefix=prefixOf(u.searchParams.get('prefix'));return json(res,200,await books.reconcile(prefix,await tags(prefix)));
+      }
       if (method==='POST' && p==='/api/pages') {
         const b=await body(req); const prefix=prefixOf(b.prefix);
         if(!Array.isArray(b.names)||!b.names.length||b.names.length>200) throw fail(400,'1 bis 200 Seitennamen angeben.');
         const names=[...new Set(b.names.map(pageName))];
         await api('/tags','PUT',{tags:names.map(n=>`${prefix}/${n}`)});
-        return json(res,200,await tags(prefix));
+        return json(res,200,await books.reconcile(prefix,await tags(prefix),true));
       }
       const pageRoute=p.match(/^\/api\/pages\/([^/]+)$/);
       if(pageRoute && (method==='PATCH'||method==='DELETE')){
@@ -128,14 +180,14 @@ export function createApp(env = process.env) {
           }
           const updated=await tags(prefix);
           if(!updated.some(t=>t.id===tagId&&t.value===value)) throw fail(502,'Immich bestätigt die Umbenennung nicht. Die Immich-Version muss Tag-Umbenennung unterstützen. Bitte neu laden.');
-          return json(res,200,{pages:updated});
+          return json(res,200,{pages:await books.reconcile(prefix,updated,true)});
         }
         // The confirmation applies to the whole tag, not only the current date range.
         if(b.confirm!==page.value) throw fail(400,'Bitte das Löschen dieser Seite ausdrücklich bestätigen.');
         await api(`/tags/${tagId}`,'DELETE');
         const updated=await tags(prefix);
         if(updated.some(t=>t.id===tagId)) throw fail(502,'Immich bestätigt das Löschen nicht. Bitte neu laden.');
-        return json(res,200,{pages:updated});
+        return json(res,200,{pages:await books.reconcile(prefix,updated,true)});
       }
       if (method==='GET' && p==='/api/timeline') {
         const page=pageNumber(u.searchParams.get('page')); const r=await search(bounds(u.searchParams),page,SIZE);
@@ -175,5 +227,5 @@ export function createApp(env = process.env) {
   });
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const port=Number(process.env.PORT||3004);createApp().listen(port,'0.0.0.0',()=>console.log(`Immich Fotobuch Manager ${VERSION} auf :${port}`));
+  const port=Number(process.env.PORT||3004);createApp({...process.env,FOTOBOOK_DATA_DIR:process.env.FOTOBOOK_DATA_DIR||resolve(ROOT,'data')}).listen(port,'0.0.0.0',()=>console.log(`Immich Fotobuch Manager ${VERSION} auf :${port}`));
 }

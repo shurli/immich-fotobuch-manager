@@ -130,3 +130,35 @@ test('Gezielte Zuordnungsabfrage für schnell angelegte Seiten',async t=>{
   assert.equal((await req(`/api/memberships?${query}&tagId=${OUT}`)).status,403);
   assert.equal((await req(`/api/memberships?${query}&tagId=invalid`)).status,400);
 });
+
+test('Server-Fotobücher: Migration, zentrale Reihenfolge, Arbeitsstand und Präfix-Isolation',async t=>{
+  const {req,tags,membership}=await mock(t);
+  const initial={from:'2026-01-01',to:'2026-12-31',anchor:{id:A,page:1,offset:-25,height:200}};
+  const updated={from:'2026-01-02',to:'2026-12-31',anchor:{id:B,page:3,offset:-18,height:180}};
+  assert.deepEqual((await req('/api/books')).data,[]);
+  const registered=await req('/api/book','POST',{prefix,order:[P2,P1,OUT],progress:initial});
+  assert.equal(registered.status,200);assert.deepEqual(registered.data.order,[P2,P1]);assert.deepEqual(registered.data.progress,initial);
+  assert.deepEqual((await req('/api/books')).data,[{prefix}]);
+  assert.deepEqual((await req('/api/pages?'+query)).data.map(p=>p.id),[P2,P1]);
+  assert.equal((await req('/api/book','PATCH',{prefix,progress:updated})).status,200);
+  const reopened=await req('/api/book','POST',{prefix,order:[P1,P2],progress:initial});
+  assert.deepEqual(reopened.data.order,[P2,P1]);assert.deepEqual(reopened.data.progress,updated);
+  const family='Fotobuch/Familie',F=id(100);
+  tags.push(tag(F,family+'/Seite 01'));membership.set(F,new Set());
+  await req('/api/book','POST',{prefix:family,progress:initial});
+  await req('/api/book','PATCH',{prefix,order:[P1,P2]});
+  assert.deepEqual((await req('/api/book?prefix='+encodeURIComponent(family))).data.order,[F]);
+  assert.deepEqual((await req('/api/book?prefix='+encodeURIComponent(family))).data.progress,initial);
+  const created=await req('/api/pages','POST',{prefix,names:['Anreise']});
+  const newId=created.data.find(p=>p.name==='Anreise').id;
+  assert.deepEqual((await req('/api/book?'+query)).data.order,[P1,P2,newId]);
+  await req(`/api/pages/${P1}`,'PATCH',{prefix,name:'Zug'});
+  assert.deepEqual((await req('/api/book?'+query)).data.order,[P1,P2,newId]);
+  await req(`/api/pages/${P2}`,'DELETE',{prefix,confirm:prefix+'/Seite 02'});
+  assert.deepEqual((await req('/api/book?'+query)).data.order,[P1,newId]);
+  assert.deepEqual((await req('/api/book?'+query)).data.progress,updated);
+  assert.equal((await req('/api/book','PATCH',{prefix,progress:{...initial,from:'2026-02-31'}})).status,400);
+  assert.equal((await req('/api/book','PATCH',{prefix,progress:{...initial,anchor:{...initial.anchor,page:0}}})).status,400);
+  assert.equal((await req('/api/book','PATCH',{prefix,order:['invalid']})).status,400);
+  assert.equal((await req('/api/books','GET',undefined,false)).status,401);
+});
