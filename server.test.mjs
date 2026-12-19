@@ -162,3 +162,25 @@ test('Server-Fotobücher: Migration, zentrale Reihenfolge, Arbeitsstand und Prä
   assert.equal((await req('/api/book','PATCH',{prefix,order:['invalid']})).status,400);
   assert.equal((await req('/api/books','GET',undefined,false)).status,401);
 });
+
+test('Review ohne Timeline-Grenzen, Aufnahmezeit und serverseitiger JSON-Export',async t=>{
+  const {req,calls,tags}=await mock(t);
+  const review=await req('/api/review?'+query+'&tagId='+P1+'&after=2030-01-01');
+  assert.equal(review.status,200);
+  assert.deepEqual(review.data.items,[{id:A,name:A+'.jpg',localDateTime:'2026-01-02T11:00:00Z',takenAt:'2026-01-02T10:00:00Z'}]);
+  const search=calls.find(c=>c.url==='/api/search/metadata').body;
+  assert.deepEqual(search.tagIds,[P1]);assert.equal(search.type,'IMAGE');assert.equal(search.takenAfter,undefined);assert.equal(search.visibility,undefined);
+  assert.equal((await req('/api/review?'+query+'&tagId='+OUT)).status,403);
+  assert.equal((await req('/api/review?'+query+'&tagId=bad')).status,400);
+  assert.equal((await req('/api/review?'+query+'&tagId='+P1+'&page=0')).status,400);
+  assert.equal((await req('/api/review?'+query+'&tagId='+P1,'GET',undefined,false)).status,401);
+  await req('/api/book','POST',{prefix,order:[P2,P1]});
+  tags.push(tag(id(44),prefix+'/Anreise'));
+  const result=await req('/api/book/export?'+query);
+  assert.deepEqual(result.data,{version:1,prefix,pages:[
+    {position:1,name:'Seite 02',tag:prefix+'/Seite 02',tagId:P2},
+    {position:2,name:'Seite 01',tag:prefix+'/Seite 01',tagId:P1},
+    {position:3,name:'Anreise',tag:prefix+'/Anreise',tagId:id(44)}
+  ]});
+  assert.equal((await req('/api/book/export?'+query,'GET',undefined,false)).status,401);
+});

@@ -24,6 +24,9 @@ jobs:
       - name: Mobile touch and cross-device book synchronization
         if: ${{ !cancelled() }}
         run: node --test tests/mobile-functional.mjs
+      - name: Page review and JSON export (desktop and mobile)
+        if: ${{ !cancelled() }}
+        run: node --test tests/review-functional.mjs
       - name: Mobile failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -111,3 +114,4 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+

@@ -1,0 +1,81 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {readFile} from 'node:fs/promises';
+import {createApp} from '../server.mjs';
+import {makeFixture,openFixture,BOOK,P1,P2,P3,EXTERNAL,photoId,card} from './desktop-fixture.mjs';
+
+for(const mobile of [false,true])test('Review, assignment, server order export and timeline anchor: '+(mobile?'mobile':'desktop'),{timeout:90000},async()=>{
+  const fixture=await makeFixture(createApp,{photoCount:100,pageCount:3});
+  let session,browser;
+  try{
+    browser=await chromium.launch();
+    // One photo outside the current date range, and one no longer on the timeline.
+    fixture.members.get(P1).add(photoId(24));
+    fixture.members.get(P1).add(photoId(25));
+    fixture.assets[25].visibility='archive';
+    session=await openFixture(browser,fixture,{viewport:mobile?{width:390,height:844}:{width:1280,height:720},hasTouch:mobile,isMobile:mobile,state:{from:'2026-01-01',to:'2026-01-01',zoom:2},order:[P2,P1,P3]});
+    const {page}=session;
+    const timeline=page.locator('#timeline');
+    await timeline.evaluate(n=>{n.scrollTop=500;});
+    await page.waitForTimeout(300);
+    const before=await timeline.evaluate(n=>{
+      const top=n.getBoundingClientRect().top;
+      const card=[...n.querySelectorAll('.photo')].find(c=>c.getBoundingClientRect().bottom>top);
+      return {id:card.dataset.id,offset:card.getBoundingClientRect().top-top};
+    });assert.ok(await timeline.evaluate(n=>n.scrollTop)>0);
+    assert.equal(await card(page,photoId(24)).count(),0);
+    await page.locator(mobile?'#mobileReview':'#desktopReview').click();
+    await page.locator('#review[open]').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#reviewStatus').textContent.includes('1 Fotos'));
+    assert.equal(await page.locator('#reviewPage').inputValue(),P2);
+    assert.ok(await page.locator('#reviewPrev').isDisabled());
+    await page.locator('#reviewNext').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#reviewGrid .review-card').length===16);
+    assert.equal(await page.locator('#reviewPage').inputValue(),P1);
+    const out=page.locator('#reviewGrid [data-id="'+photoId(24)+'"]');
+    assert.match(await out.innerText(),/02\.01\.2026 · 09:00:00/);
+    await out.click();
+    assert.match(await page.locator('#reviewDate').innerText(),/02\.01\.2026 · 09:00:00/);
+    assert.equal(await page.locator('#reviewImage').evaluate(n=>getComputedStyle(n).objectFit),'contain');
+    await page.locator('#reviewPhotoNext').click();
+    assert.match(await page.locator('#reviewPhotoTitle').innerText(),/Foto-026/);
+    await page.locator('#reviewPhotoPrev').click();
+    await page.locator('#reviewDestination').selectOption(P3);
+    await page.locator('#reviewAdd').click();
+    await page.waitForFunction(()=>document.querySelector('#reviewStatus').textContent.includes('Zusätzlich zugeordnet.'));
+    assert.ok(fixture.members.get(P1).has(photoId(24)));
+    assert.ok(fixture.members.get(P3).has(photoId(24)));
+    await page.locator('#reviewDestination').selectOption(P2);
+    await page.locator('#reviewMove').click();
+    await page.waitForFunction(()=>document.querySelector('#reviewStatus').textContent.includes('Foto verschoben.'));
+    assert.ok(!fixture.members.get(P1).has(photoId(24)));
+    assert.ok(fixture.members.get(P2).has(photoId(24)));
+    await page.locator('#reviewGrid [data-id="'+photoId(0)+'"]').click();
+    await page.locator('#reviewRemove').click();
+    await page.waitForFunction(()=>document.querySelector('#reviewStatus').textContent.includes('Zuordnung entfernt.'));
+    assert.ok(!fixture.members.get(P1).has(photoId(0)));
+    assert.ok(fixture.members.get(EXTERNAL).has(photoId(0)));
+    // Export must reflect the actual server order, even if another device changed it.
+    const response=await fetch(fixture.url+'/api/book',{method:'PATCH',headers:{'Content-Type':'application/json','x-fotobuch-action':'1'},body:JSON.stringify({prefix:BOOK,order:[P3,P2,P1]})});
+    assert.ok(response.ok);
+    const downloadPromise=page.waitForEvent('download');
+    await page.locator('#reviewExport').click();
+    const download=await downloadPromise;
+    assert.equal(download.suggestedFilename(),'fotobuch-seiten.json');
+    const data=JSON.parse(await readFile(await download.path(),'utf8'));
+    assert.equal(data.prefix,BOOK);
+    assert.deepEqual(data.pages.map(p=>p.tagId),[P3,P2,P1]);
+    assert.deepEqual(data.pages.map(p=>p.position),[1,2,3]);
+    assert.equal(data.pages[0].tag,BOOK+'/Seite 03');
+    await page.locator('#reviewClose').click();
+    await page.locator('#review').waitFor({state:'hidden'});
+    const offset=await card(page,before.id).evaluate(n=>n.getBoundingClientRect().top-document.querySelector('#timeline').getBoundingClientRect().top);
+    assert.ok(Math.abs(offset-before.offset)<=2,'Timeline anchor must remain at its prior offset');
+    assert.equal(await card(page,photoId(0)).locator('[data-tag-id="'+P1+'"]').count(),0);
+    assert.equal(await page.locator('#from').inputValue(),'2026-01-01');
+    assert.equal(await page.locator('#to').inputValue(),'2026-01-01');
+    const rejected=await fetch(fixture.url+'/api/review?'+new URLSearchParams({prefix:BOOK,tagId:EXTERNAL}));
+    assert.equal(rejected.status,403);
+  }finally{try{await session?.close();}finally{await browser?.close();await fixture.close();}}
+});

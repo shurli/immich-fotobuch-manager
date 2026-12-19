@@ -11,6 +11,13 @@ Eine schlanke, selbst gehostete Webanwendung zur Vorbereitung von Fotobüchern m
 - Direkte Zuordnung von Fotos zur ausgewählten Zielseite. Die n:m-Beziehung wird vollständig über Immich-Tags abgebildet. Bestehende Seitentags erscheinen am Foto; bei einer weiteren Verwendung im selben Buch erscheint ein Hinweis und eine Bestätigung. Beim Entfernen bleibt das Original mitsamt allen anderen Tags erhalten.
 - Bildvorschau, Link zum Original in Immich und Fotoanzahl pro Seite innerhalb des gefilterten Zeitraums.
 
+## Neu in 0.5.0
+
+- **Seiten-Review:** auf dem Desktop über „Seiten-Review“ in der Timeline-Leiste, auf dem Mobilgerät über „Review“. Die Ansicht zeigt die Fotobuchseiten in der serverseitig gespeicherten Reihenfolge und die zugeordneten Fotos unabhängig vom eingestellten Datumsbereich. Per Pfeiltaste (Schaltfläche) oder Seitenauswahl wechseln; Fotos durch Antippen in unbeschnittener Detailansicht öffnen und darin vor-/zurückblättern. Aufnahmedatum und Uhrzeit stammen aus Immich (lokale Aufnahmezeit, ersatzweise UTC). Fehlende Aufnahmezeiten werden als unbekannt angezeigt.
+- **Zuordnungen im Review:** Foto zusätzlich auf einer anderen Seite verwenden, verschieben oder von der aktuellen Seite entfernen. Nur Seitentags werden geändert, keine Originale gelöscht. Beim Verschieben wird zuerst die Zielzuordnung bestätigt. Beim Schließen werden die Timeline-Zuordnungen aktualisiert, ohne den Datumsbereich oder die zuvor sichtbare Timeline-Position zurückzusetzen.
+- **JSON-Export:** im Review oder in den Grundeinstellungen „Seitenreihenfolge als JSON exportieren“. Die Datei `fotobuch-seiten.json` enthält Schema-Version, Buchpräfix und alle Seiten in ihrer serverseitigen Reihenfolge mit 1-basierter Position, Name, vollständigem Tag-Wert und stabiler Immich-Tag-ID (`tagId`). Keine Fotos, Zugangsdaten oder Arbeitsfortschritte werden exportiert. Es handelt sich um einen Export, nicht um eine Importfunktion.
+- Die alte Desktop-Referenz bleibt unverändert; im Bildvergleich der alten Ansichten werden ausschließlich die zwei neuen Desktop-Schaltflächen ausgeblendet. Die Review-/Export-Funktionen werden separat auf Desktop und Mobilgeräten getestet.
+
 ## Neu in 0.4.0
 
 - **Gemeinsame Fotobücher:** bekannte Präfixe, Seitenreihenfolge und Arbeitsfortschritt werden zentral gespeichert. Die Fotos und Seitentags bleiben in Immich. Beim Öffnen oder Wechseln eines Buchs wird der Serverstand geladen. Datumsgrenzen und die letzte sichtbare Foto-ID einschließlich Scrollversatz werden geteilt. Zoom und Zielseitenleistenhöhe bleiben gerätespezifische Anzeigeeinstellungen.
@@ -138,7 +145,7 @@ Die Backend-Tests nutzen eine nachgebildete Immich-API. Seit 0.3.3 prüft CI zus
 
 ## Docker-Image und Updates
 
-GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.4.0`), die Minor-Version (z. B. `0.4`) und der Commit-Tag `sha-…`.
+GitHub Actions baut und veröffentlicht nach erfolgreicher Prüfung bei Pushes auf `main` das Image `ghcr.io/shurli/immich-fotobuch-manager`. Der Workflow kann auch manuell gestartet werden. Verfügbare Tags: `latest`, die App-Version (z. B. `0.5.0`), die Minor-Version (z. B. `0.5`) und der Commit-Tag `sha-…`.
 
 ```sh
 docker compose pull
@@ -154,3 +161,4 @@ Für einen lokalen Entwicklungsbuild: `docker build -t immich-fotobuch-manager:l
 - Der Arbeitsstand ist an den Browser und die aktuelle Immich-Konfiguration gebunden, nicht geräteübergreifend synchronisiert. Die Zuordnungen bleiben hingegen dauerhaft in Immich.
 - Die Zuordnungsübersicht basiert auf dem zuletzt geladenen Zustand. Änderungen durch andere Nutzer oder Programme werden mit **Neu laden** übernommen. Die Mehrfachverwendung wird nicht grundsätzlich verhindert.
 - Die Timeline zeigt Fotos, keine Videos oder archivierten/gesperrten Assets. Fotobuch-Layout und Druck/PDF-Export sind nicht Teil dieses Managers.
+

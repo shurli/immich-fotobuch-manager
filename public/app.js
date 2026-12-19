@@ -12,6 +12,7 @@ let zoom=mobileView()?2:5, drag=null;
 let sharedReady=false,mobileManage=false,mobileAssignmentId=null,lastMobileView=mobileView(),desktopZoom=5,mobileZoom=2;
 let timelineImageSize='thumbnail', qualityTimer;
 let trayHeight=160, settingsOpen=false, layoutFrame=0, trayResize=null, previewState=null, previewBusy=false;
+let reviewState=null;
 let trayScrollKey=null;const trayScrollPositions=new Map();
 const key=()=>`immich-fotobuch:${config.scope}:${prefix}`;
 const prefixKey=()=>`immich-fotobuch:${config.scope}:last-prefix`;
@@ -160,11 +161,11 @@ $('mobileBooks').onchange=()=>{
 // Desktop keeps its original prefix input; native suggestions appear on focus.
 $('prefix').addEventListener('focus',()=>{$('prefix').setAttribute('list','bookOptions');if(config)refreshBookOptions();});
 $('prefix').addEventListener('blur',()=>$('prefix').removeAttribute('list'));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobileView()&&mobileManage&&!settingsOpen&&!$('preview').open&&!$('mobileAssign').open)setMobileManage(false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('review').open&&mobileView()&&mobileManage&&!settingsOpen&&!$('preview').open&&!$('mobileAssign').open)setMobileManage(false);});
 $('settingsToggle').onclick=()=>toggleSettings();
 $('closeSettings').onclick=()=>toggleSettings(false);
 $('newPage').onclick=()=>{toggleSettings(true);$('createDetails').open=true;$('names').focus();};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('preview').open&&settingsOpen){toggleSettings(false);$('settingsToggle').focus();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('review').open&&!$('preview').open&&settingsOpen){toggleSettings(false);$('settingsToggle').focus();}});
 function layoutPages(){
   const root=$('pages'),main=$('mainLayout'),mobile=mobileView();
   if(mobile){root.style.gridTemplateRows='';root.style.gridTemplateColumns='';root.dataset.overflow='false';return;}
@@ -443,6 +444,7 @@ function renderPages(){
   $('sidebarCount').textContent=String(pages.length);
   $('mobileBookButton').textContent=prefix||'Fotobuch';$('mobileBookButton').title=prefix||'Fotobuch auswählen';
   $('mobileManageButton').disabled=changing;
+  updateReviewEntry();
   const counts=new Map();for(const set of memberships.values())for(const id of set)counts.set(id,(counts.get(id)||0)+1);
   for(const [index,page] of pages.entries()){
     const row=el('div','page-row');
@@ -512,7 +514,7 @@ function refreshPreviewAssignments(){
 function setPreviewWorkspace(open){
   // Only cover the timeline; the selected-page tray, its resize grip and
   // the toolbar remain interactive and keep their original layout.
-  timeline.inert=open;$('timelineArea').dataset.preview=String(open);
+  timeline.inert=open;updateReviewEntry();$('timelineArea').dataset.preview=String(open);
   setLoadButtons();
   if(!open)scheduleTimelineLoad();
 }
@@ -586,7 +588,7 @@ $('previewNext').onclick=()=>navigatePreview(1);
 // The preview is deliberately non-modal. Keep navigation working after a
 // drop or after clicking a sidebar target, without hijacking editable fields.
 document.addEventListener('keydown',e=>{
-  if(!$('preview').open||e.defaultPrevented||drag||$('mobileAssign').open)return;
+  if($('review').open||!$('preview').open||e.defaultPrevented||drag||$('mobileAssign').open)return;
   if(e.key==='Escape'){e.preventDefault();closePreview();return;}
   if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(e.key))return;
   if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.matches('input,textarea,select')))return;
@@ -810,7 +812,7 @@ async function reset(p,f,t,{resume=null,keep=false}={}){
   }
 }
 function maybeMore(direction=0){
-  if(changing||loading||!loaded.size||$('preview').open)return;
+  if(changing||loading||!loaded.size||$('preview').open||$('review').open)return;
   const first=Math.min(...loaded.keys());
   const canLoad=n=>Number.isSafeInteger(n)&&n>0&&!loaded.has(n)&&(timelineRetryAfter.get(n)||0)<=Date.now();
   const candidate=timelineLoadCandidate({
@@ -850,3 +852,167 @@ $('generate').onclick=()=>{const n=Number($('count').value);if(!Number.isInteger
 $('createForm').onsubmit=async e=>{e.preventDefault();if(changing||pending.size)return;const names=$('names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!names.length)return notify('Bitte Seitennamen angeben.');if($('prefix').value.trim().replace(/\/+$/,'')!==prefix)return notify('Bitte das geänderte Präfix zuerst anwenden.');persist();const resume=read(key());setBusy(true);try{await sharedBooks.flush();await request('/api/pages','POST',{prefix,names});$('names').value='';$('createDetails').open=false;notify('Seitentags angelegt.');setBusy(false);await reset(prefix,from,to,{resume});}catch(e){notify(e.message);setBusy(false);}};
 $('closePreview').onclick=()=>closePreview();$('preview').addEventListener('close',()=>{if(!$('preview').open&&previewState)closePreview();});
 (async()=>{try{config=await request('/api/config');$('version').textContent=config.version;toggleSettings((!mobileView()&&read(settingsKey())===true)||!config.configured,false);prefix=normalizePrefix(read(prefixKey())||config.defaultPrefix);await migrateLocalBooks();const saved=read(key());const now=new Date();const year=String(now.getFullYear());await reset(prefix,saved?.from??`${year}-01-01`,saved?.to??`${year}-12-31`,{resume:saved});}catch(e){status(e.message);notify(e.message);}})();
+
+
+// Page review uses a separate, unfiltered asset list and never changes the
+// timeline's selection, filters, loaded search pages or saved scroll anchor.
+function updateReviewEntry(){
+  const blocked=!ready||changing||pending.size>0||$('preview').open;
+  for(const id of ['desktopReview','mobileReview','settingsExport'])$(id).disabled=blocked;
+}
+function reviewTimestamp(asset){
+  // Immich localDateTime represents the capture's wall-clock time, not the
+  // viewer's current timezone. Do not convert it a second time.
+  const local=String(asset.localDateTime||'').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+  if(local)return local[3]+'.'+local[2]+'.'+local[1]+' · '+local[4]+':'+local[5]+':'+local[6];
+  const taken=asset.takenAt?new Date(asset.takenAt):null;
+  return taken&&!Number.isNaN(+taken)?new Intl.DateTimeFormat('de-AT',{dateStyle:'medium',timeStyle:'medium',timeZone:'UTC'}).format(taken)+' UTC':'Aufnahmedatum unbekannt';
+}
+function reviewOption(value,label){
+  const option=el('option','',label);option.value=value;return option;
+}
+async function exportPageOrder(button){
+  button.disabled=true;
+  try{
+    await sharedBooks.flush();
+    const result=await request('/api/book/export?'+new URLSearchParams({prefix}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
+    const a=el('a');a.href=url;a.download='fotobuch-seiten.json';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(error){
+    if($('review').open)$('reviewStatus').textContent='Export fehlgeschlagen: '+error.message;
+    else notify('Export fehlgeschlagen: '+error.message);
+  }finally{button.disabled=false;}
+}
+function reviewControls(){
+  const s=reviewState;if(!s)return;
+  const i=s.pages.findIndex(p=>p.id===s.tagId);
+  $('reviewPage').disabled=s.busy||!s.pages.length;
+  $('reviewPrev').disabled=s.busy||i<=0;
+  $('reviewNext').disabled=s.busy||i<0||i>=s.pages.length-1;
+  $('reviewClose').disabled=s.busy;
+  $('reviewBack').disabled=s.busy;
+  const index=s.items.findIndex(a=>a.id===s.photoId);
+  $('reviewPhotoPrev').disabled=s.busy||index<=0;
+  $('reviewPhotoNext').disabled=s.busy||index<0||index>=s.items.length-1;
+  $('reviewDestination').disabled=s.busy||s.pages.length<2;
+  for(const id of ['reviewAdd','reviewMove'])$(id).disabled=s.busy||!s.items[index]||!$('reviewDestination').value;
+  $('reviewRemove').disabled=s.busy||!s.items[index];
+}
+function reviewShowGrid(){
+  const s=reviewState;if(!s)return;
+  s.photoId=null;
+  $('reviewDetail').hidden=true;$('reviewImage').removeAttribute('src');$('reviewGrid').hidden=false;
+  const grid=$('reviewGrid');grid.replaceChildren();
+  for(const asset of s.items){
+    const button=el('button','review-card');button.type='button';button.dataset.id=asset.id;
+    const image=el('img');image.src='/api/thumbnail/'+asset.id+'?size=preview';image.alt=asset.name;image.loading='lazy';
+    button.append(image,el('span','',asset.name),el('span','muted',reviewTimestamp(asset)));
+    button.onclick=()=>reviewShowPhoto(asset.id);grid.append(button);
+  }
+  reviewControls();
+}
+function reviewShowPhoto(id){
+  const s=reviewState;if(!s||s.busy)return;
+  const i=s.items.findIndex(a=>a.id===id);if(i<0)return;
+  const asset=s.items[i];s.photoId=id;
+  $('reviewGrid').hidden=true;$('reviewDetail').hidden=false;
+  $('reviewPhotoTitle').textContent=(i+1)+' / '+s.items.length+' · '+asset.name;
+  $('reviewDate').textContent='Aufnahme: '+reviewTimestamp(asset);
+  $('reviewImage').src='/api/thumbnail/'+id+'?size=preview';$('reviewImage').alt=asset.name;
+  reviewControls();$('reviewBack').focus({preventScroll:true});
+}
+async function loadReviewPage(tagId){
+  const s=reviewState;if(!s||s.busy)return;
+  s.tagId=tagId;s.items=[];s.busy=true;
+  $('reviewPage').value=tagId||'';
+  $('reviewDestination').replaceChildren(reviewOption('','Andere Seite wählen …'),...s.pages.filter(p=>p.id!==tagId).map(p=>reviewOption(p.id,p.name)));
+  reviewShowGrid();$('reviewGrid').scrollTop=0;
+  $('reviewStatus').textContent=tagId?'Fotos werden geladen …':'Noch keine Fotobuchseiten vorhanden.';
+  try{
+    if(tagId){
+      let n=1;const unique=new Map();
+      while(n!==null){
+        const result=await request('/api/review?'+new URLSearchParams({prefix:s.prefix,tagId,page:n}));
+        const before=unique.size;
+        for(const asset of result.items)unique.set(asset.id,asset);
+        if(result.nextPage!==null&&(result.nextPage<=n||unique.size===before))throw new Error('Immich liefert wiederholte Suchseiten.');
+        n=result.nextPage;
+      }
+      s.items=[...unique.values()];
+      $('reviewStatus').textContent=s.items.length?s.items.length+' Fotos · gesamter Zeitraum':'Noch keine Fotos auf dieser Seite.';
+    }
+  }catch(error){$('reviewStatus').textContent='Fotos konnten nicht geladen werden: '+error.message;}
+  finally{s.busy=false;reviewShowGrid();}
+}
+async function openReview(){
+  if(!ready||changing||pending.size||reviewState||$('preview').open)return;
+  persist();
+  const s=reviewState={prefix,pages:[],tagId:null,items:[],photoId:null,busy:true,dirty:false,anchor:anchor(),scroll:timeline.scrollTop};
+  $('reviewBook').textContent=prefix;$('reviewStatus').textContent='Seiten werden geladen …';
+  $('reviewPage').replaceChildren();reviewShowGrid();
+  $('review').showModal();
+  try{
+    await sharedBooks.flush();
+    s.pages=await request('/api/pages?'+new URLSearchParams({prefix:s.prefix}));
+    $('reviewPage').replaceChildren(...s.pages.map((p,i)=>reviewOption(p.id,(i+1)+' / '+s.pages.length+' · '+p.name)));
+    s.busy=false;await loadReviewPage(s.pages.find(p=>p.id===selected)?.id||s.pages[0]?.id||null);
+  }catch(error){s.busy=false;reviewControls();$('reviewStatus').textContent='Seiten konnten nicht geladen werden: '+error.message;}
+}
+async function reviewAssignment(action){
+  const s=reviewState;if(!s||s.busy||!s.photoId)return;
+  const id=s.photoId,source=s.tagId,target=$('reviewDestination').value;
+  if(action!=='remove'&&(!target||target===source||!s.pages.some(p=>p.id===target)))return;
+  s.busy=true;s.dirty=true;reviewControls();
+  const write=async(tagId,remove)=>{
+    const result=await request('/api/pages/'+tagId+'/assets',remove?'DELETE':'PUT',{prefix:s.prefix,ids:[id]});
+    if(!result.successIds.includes(id))throw new Error(result.failures[0]?.error||'Zuordnung fehlgeschlagen.');
+  };
+  let message='';
+  try{
+    if(action!=='remove'){
+      await write(target,false);
+      message='Zusätzlich zugeordnet.';
+    }
+    // Never remove the source until the destination is positively confirmed.
+    if(action!=='add'){
+      try{await write(source,true);}
+      catch(error){throw new Error((action==='move'?'Zielseite gespeichert, Quelle nicht bestätigt: ':'')+error.message);}
+      s.items=s.items.filter(a=>a.id!==id);
+      message=action==='move'?'Foto verschoben.':'Zuordnung entfernt.';
+    }
+  }catch(error){message='Zuordnung nicht vollständig bestätigt: '+error.message;}
+  finally{
+    s.busy=false;
+    // Reload on every write, including uncertain or partially successful writes.
+    await loadReviewPage(source);
+    if(s.items.some(a=>a.id===id))reviewShowPhoto(id);
+    $('reviewStatus').textContent=message+' '+$('reviewStatus').textContent;
+  }
+}
+async function closeReview(){
+  const s=reviewState;if(!s||s.busy)return;
+  s.busy=true;reviewControls();
+  if(s.dirty){
+    try{await refreshMembership(generation);}
+    catch(error){ready=false;renderPages();refreshCards();notify('Timeline-Zuordnungen nicht aktualisiert: '+error.message+' – bitte neu laden.');}
+  }
+  reviewState=null;$('review').close();$('reviewImage').removeAttribute('src');$('reviewGrid').replaceChildren();
+  if(s.anchor)restorePosition(s.anchor);else timeline.scrollTop=s.scroll;
+  persist();updateReviewEntry();
+}
+$('desktopReview').onclick=openReview;$('mobileReview').onclick=openReview;
+$('settingsExport').onclick=()=>exportPageOrder($('settingsExport'));
+$('reviewExport').onclick=()=>exportPageOrder($('reviewExport'));
+$('reviewClose').onclick=closeReview;
+$('review').addEventListener('cancel',e=>{e.preventDefault();closeReview();});
+$('reviewPage').onchange=()=>loadReviewPage($('reviewPage').value);
+for(const [id,delta] of [['reviewPrev',-1],['reviewNext',1]])$(id).onclick=()=>{
+  const s=reviewState;if(!s)return;const next=s.pages[s.pages.findIndex(p=>p.id===s.tagId)+delta];if(next)loadReviewPage(next.id);
+};
+for(const [id,delta] of [['reviewPhotoPrev',-1],['reviewPhotoNext',1]])$(id).onclick=()=>{
+  const s=reviewState;if(!s)return;const next=s.items[s.items.findIndex(a=>a.id===s.photoId)+delta];if(next)reviewShowPhoto(next.id);
+};
+$('reviewBack').onclick=reviewShowGrid;
+$('reviewDestination').onchange=reviewControls;
+for(const [id,action] of [['reviewAdd','add'],['reviewMove','move'],['reviewRemove','remove']])$(id).onclick=()=>reviewAssignment(action);

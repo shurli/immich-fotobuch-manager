@@ -9,7 +9,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIZE = 100;
 const TAG_SIZE = 500;
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const digest = value => createHash('sha256').update(value).digest();
 const safeEqual = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -153,6 +153,23 @@ export function createApp(env = process.env) {
         if(!Object.keys(patch).length)throw fail(400,'Keine Fotobuch-Änderung angegeben.');
         return json(res,200,await books.patch(prefix,patch));
       }
+      if (method==='GET' && p==='/api/book/export'){
+        const prefix=prefixOf(u.searchParams.get('prefix'));
+        const ordered=await books.reconcile(prefix,await tags(prefix));
+        const data={version:1,prefix,pages:ordered.map((t,i)=>({position:i+1,name:t.name,tag:t.value,tagId:t.id}))};
+        res.setHeader('Content-Disposition','attachment; filename="fotobuch-seiten.json"');
+        return json(res,200,data);
+      }
+      if (method==='GET' && p==='/api/review'){
+        const prefix=prefixOf(u.searchParams.get('prefix')),tagId=uuid(u.searchParams.get('tagId'));
+        if(!(await tags(prefix)).some(t=>t.id===tagId))throw fail(403,'Nur Seitentags des gewählten Präfixes sind erlaubt.');
+        const page=pageNumber(u.searchParams.get('page'));
+        // Review is deliberately independent of the timeline's date bounds.
+        const r=await search({tagIds:[tagId],visibility:undefined},page,SIZE);
+        return json(res,200,{page,nextPage:r.nextPage,items:r.items.filter(a=>UUID.test(a.id)).map(a=>({
+          id:a.id,name:a.originalFileName||'Foto',localDateTime:a.localDateTime||null,takenAt:a.fileCreatedAt||null
+        }))});
+      }
       if (method==='GET' && p==='/api/pages'){
         const prefix=prefixOf(u.searchParams.get('prefix'));return json(res,200,await books.reconcile(prefix,await tags(prefix)));
       }
@@ -229,3 +246,4 @@ export function createApp(env = process.env) {
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const port=Number(process.env.PORT||3004);createApp({...process.env,FOTOBOOK_DATA_DIR:process.env.FOTOBOOK_DATA_DIR||resolve(ROOT,'data')}).listen(port,'0.0.0.0',()=>console.log(`Immich Fotobuch Manager ${VERSION} auf :${port}`));
 }
+

@@ -236,3 +236,32 @@
   #mobileAssignPages .mobile-choice:disabled{opacity:.8;background:var(--selected);color:var(--ok)}
   #toast{z-index:60;bottom:10px;right:10px;max-width:calc(100vw - 20px)}
 }
+
+/* Independent, modal page review; existing timeline geometry stays intact. */
+#desktopReview{font-size:12px;padding:3px 8px;white-space:nowrap;min-height:26px}
+#settingsExport{width:100%;margin-bottom:6px;font-size:12px}
+#review{width:min(1100px,96vw);height:min(850px,94dvh);max-width:96vw;max-height:94dvh;padding:14px;overflow:hidden}
+#review[open]{display:flex;flex-direction:column;gap:8px}
+.review-header,.review-nav,.review-detail-head,.review-edit{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.review-header>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#reviewBook,#reviewStatus,#reviewDate{margin:0;overflow-wrap:anywhere}
+#review select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+#reviewPage,#reviewDestination{flex:1}
+#reviewGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));align-content:start;gap:10px;overflow:auto;min-height:0;flex:1;padding:2px}
+.review-card{display:flex;flex-direction:column;gap:4px;text-align:left;overflow:hidden;padding:5px;min-width:0}
+.review-card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--bg);border-radius:4px}
+.review-card span{overflow-wrap:anywhere;font-size:12px}
+#reviewDetail{display:flex;flex-direction:column;gap:7px;min-height:0;flex:1;overflow:auto}
+.review-detail-head strong{min-width:0;overflow-wrap:anywhere}
+.review-stage{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);align-items:center;gap:5px;flex:1;min-height:100px}
+#reviewImage{width:100%;height:100%;min-height:0;object-fit:contain;background:var(--bg)}
+.review-edit{flex-wrap:wrap}
+#reviewRemove{color:light-dark(#a22626,#ff9c9c)}
+@media(max-width:720px),(pointer:coarse) and (max-width:1024px){
+  #review{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border:0;border-radius:0;padding:8px}
+  #review button,#review select{min-height:42px;font-size:13px;padding:5px 8px}
+  #reviewGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  #reviewDestination{flex-basis:100%}
+  #reviewRemove{flex:1}
+  #mobileBar #mobileReview{padding:4px 6px}
+}

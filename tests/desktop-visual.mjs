@@ -66,6 +66,12 @@ async function snapshotSuite(create,profile,colorScheme,folder){
   try{
     session=await openFixture(browser,fixture,{viewport:{width:profile.width,height:profile.height},deviceScaleFactor:profile.dpr,colorScheme});
     const page=session.page,shots={};
+    // Only the two intentionally new 0.5.0 controls are excluded from the
+    // old-scene comparison. Their actual visibility/function is tested by
+    // review-functional.mjs; all legacy selectors and thresholds stay intact.
+    await page.evaluate(()=>{for(const id of ['desktopReview','settingsExport']){
+      const node=document.getElementById(id);if(node)node.hidden=true;
+    }});
     shots.timeline=await capture(page,folder,'timeline');
     await settingsPanel(page);
     shots.settings=await capture(page,folder,'settings');
@@ -115,3 +121,4 @@ for(const profile of profiles)for(const scheme of ['light','dark']){
     assert.deepEqual(failures,[],`Desktop appearance differs from pinned ${REFERENCE_SHA}. See ${root}.`);
   });
 }
+

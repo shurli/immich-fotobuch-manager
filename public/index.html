@@ -17,7 +17,7 @@
       <span id="sidebarCount" class="sidebar-count" title="Anzahl der Fotobuch-Seiten">0</span><button id="mobileManageClose" class="mobile-only icon-tool" type="button" aria-label="Seitenverwaltung schließen">Fertig</button>
     </div>
     <section id="settingsPanel" class="settings-panel" hidden aria-label="Grundeinstellungen">
-      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.4.0</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
+      <div class="settings-head"><div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Fotobuch Manager</h1><p>Immich · <span id="version">0.5.0</span></p></div></div><button id="closeSettings" class="icon-tool" aria-label="Einstellungen schließen" title="Schließen">×</button></div>
       <section class="filters">
         <label class="mobile-only">Gespeicherte Fotobücher<select id="mobileBooks" aria-label="Gespeichertes Fotobuch auswählen"></select></label>
         <label>Tag-Präfix<input id="prefix" maxlength="150" placeholder="Fotobuch/2026" autocomplete="off"></label><datalist id="bookOptions"></datalist>
@@ -30,6 +30,7 @@
           <button class="primary" id="create" type="submit">Tags anlegen</button>
         </form>
       </details>
+      <button id="settingsExport" class="review-entry" type="button" disabled>Seitenreihenfolge als JSON exportieren</button>
       <p class="muted small">Seiten ziehen zum Sortieren oder einem Foto zuordnen. Zähler beziehen sich auf den gewählten Zeitraum.</p>
     </section>
     <div id="pages" class="pages" aria-label="Zielseiten">
@@ -40,10 +41,11 @@
     </div>
   </aside>
   <section class="workspace" id="workspace">
-    <header id="mobileBar" class="mobile-only" aria-label="Mobile Fotobuch-Werkzeuge"><button id="mobileBookButton" type="button" aria-label="Fotobuch und Datumsbereich auswählen">Fotobuch</button><button id="mobileColumns" type="button" aria-label="Zwischen einer und zwei Spalten wechseln">2 Spalten</button><button id="mobileManageButton" type="button">Seiten</button></header>
+    <header id="mobileBar" class="mobile-only" aria-label="Mobile Fotobuch-Werkzeuge"><button id="mobileBookButton" type="button" aria-label="Fotobuch und Datumsbereich auswählen">Fotobuch</button><button id="mobileColumns" type="button" aria-label="Zwischen einer und zwei Spalten wechseln">2 Spalten</button><button id="mobileManageButton" type="button">Seiten</button><button id="mobileReview" type="button" disabled>Review</button></header>
     <div class="toolbar">
       <div class="target-summary"><strong id="target">Zielseite wählen</strong><span id="targetHint" class="muted"></span></div>
       <div class="toolbar-actions">
+        <button id="desktopReview" class="review-entry" type="button" disabled>Seiten-Review</button>
         <label class="zoom-control">Bilder pro Zeile <output id="zoomValue" for="zoom">5</output><input id="zoom" type="range" min="1" max="12" value="5" step="1" aria-label="Bilder pro Zeile"></label>
         <button id="clear" class="icon-tool" title="Zielseite schließen" aria-label="Zielseite schließen">×</button>
       </div>
@@ -71,5 +73,31 @@
   <p id="mobileAssignHint" class="muted small"></p>
   <div id="mobileAssignPages" aria-label="Verfügbare Fotobuchseiten"></div>
 </dialog>
+<dialog id="review" aria-labelledby="reviewTitle">
+  <header class="review-header">
+    <div><h2 id="reviewTitle">Seiten-Review</h2><p id="reviewBook" class="muted small"></p></div>
+    <button id="reviewExport" type="button">JSON exportieren</button>
+    <button id="reviewClose" type="button" autofocus>Schließen</button>
+  </header>
+  <div class="review-nav">
+    <button id="reviewPrev" type="button" aria-label="Vorherige Seite">‹</button>
+    <select id="reviewPage" aria-label="Fotobuchseite wählen"></select>
+    <button id="reviewNext" type="button" aria-label="Nächste Seite">›</button>
+  </div>
+  <p id="reviewStatus" role="status" aria-live="polite"></p>
+  <div id="reviewGrid" aria-label="Fotos auf dieser Seite"></div>
+  <section id="reviewDetail" hidden aria-label="Foto im Detail">
+    <div class="review-detail-head"><button id="reviewBack" type="button">Übersicht</button><strong id="reviewPhotoTitle"></strong></div>
+    <div class="review-stage"><button id="reviewPhotoPrev" type="button" aria-label="Vorheriges Foto">‹</button><img id="reviewImage" alt=""><button id="reviewPhotoNext" type="button" aria-label="Nächstes Foto">›</button></div>
+    <p id="reviewDate"></p>
+    <div class="review-edit">
+      <select id="reviewDestination" aria-label="Andere Fotobuchseite"></select>
+      <button id="reviewAdd" type="button">Zusätzlich zuordnen</button>
+      <button id="reviewMove" type="button">Verschieben</button>
+      <button id="reviewRemove" type="button">Von dieser Seite entfernen</button>
+    </div>
+  </section>
+</dialog>
 <div id="toast" role="alert" hidden></div><script type="module" src="/assets/app.js"></script>
 </body></html>
+
